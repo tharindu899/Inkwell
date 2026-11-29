@@ -77,6 +77,7 @@ object Ops {
         } else Marks.normalize(marks, newText.length)
         var nb = b.copy(text = newText, marks = marks)
         var sel = Sel(b.id, c, c)
+        var pend: Int? = null
         if (markdown && ins == " " && b.kind == Kind.Paragraph) {
             val m = MD_START.find(newText)
             val marker = m?.groupValues?.get(1)
@@ -92,8 +93,43 @@ object Ops {
                 nb = nb.copy(kind = kind, text = rest, marks = Marks.slice(marks, p + 1, newText.length))
                 sel = Sel(b.id, 0, 0)
             }
+        } else if (markdown && b.kind != Kind.Code && d == 0 && ins.length == 1 && c == p + 1 && ins[0] in "*_~`=") {
+            // Inline shortcuts: **bold**, *italic*, _italic_, ~~strike~~, ==highlight==, `code`
+            inlineMarkdown(nb, c)?.let { (converted, caret) ->
+                nb = converted
+                sel = Sel(b.id, caret, caret)
+                pend = 0 // text typed right after the shortcut is plain, like on the web
+            }
         }
-        return Doc(withBlock(doc, b.id, nb), sel, null)
+        return Doc(withBlock(doc, b.id, nb), sel, pend)
+    }
+
+    private val INLINE_MD = listOf("**" to Fmt.BOLD, "~~" to Fmt.STRIKE, "==" to Fmt.MARK, "*" to Fmt.ITALIC, "_" to Fmt.ITALIC, "`" to Fmt.CODE)
+
+    /** The closing marker was just typed, ending at [c]. Returns the block with markers removed + format applied. */
+    private fun inlineMarkdown(b: TextBlock, c: Int): Pair<TextBlock, Int>? {
+        val t = b.text
+        for ((delim, fmt) in INLINE_MD) {
+            val n = delim.length
+            if (c < n * 2 + 1 || t.substring(c - n, c) != delim) continue
+            val open = t.lastIndexOf(delim, c - n - 1)
+            if (open < 0) continue
+            val content = t.substring(open + n, c - n)
+            if (content.isEmpty() || content.first().isWhitespace() || content.last().isWhitespace()) continue
+            if (n == 1) {
+                val ch = delim[0]
+                if (content.indexOf(ch) >= 0) continue
+                if (ch == '*' && ((open > 0 && t[open - 1] == '*') || (c - 2 >= 0 && t[c - 2] == '*'))) continue
+                if (ch == '_' && open > 0 && t[open - 1].isLetterOrDigit()) continue
+            } else if (content.startsWith(delim[0])) continue
+            var marks = Marks.mapEdit(b.marks, c - n, n, 0)
+            marks = Marks.mapEdit(marks, open, n, 0)
+            val newText = t.substring(0, open) + content + t.substring(c)
+            val end = open + content.length
+            marks = Marks.setFmt(marks, open, end, fmt, true, null, newText.length)
+            return b.copy(text = newText, marks = marks) to end
+        }
+        return null
     }
 
     private fun multiLine(doc: Doc, b: TextBlock, newText: String, c: Int, markdown: Boolean): Doc {
