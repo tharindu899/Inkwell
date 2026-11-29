@@ -54,8 +54,12 @@ import kotlinx.coroutines.withContext
 
 /** Tap a non-text block to reveal its delete button (the same idea as the web figure / code actions). */
 @Composable
-fun BlockFrame(onDelete: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable () -> Unit) {
+fun BlockFrame(onDelete: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, readOnly: Boolean = false, content: @Composable () -> Unit) {
     val c = Ink.colors
+    if (readOnly) {
+        Box(modifier.fillMaxWidth()) { content() }
+        return
+    }
     var armed by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth().pressScale { armed = !armed }) {
         content()

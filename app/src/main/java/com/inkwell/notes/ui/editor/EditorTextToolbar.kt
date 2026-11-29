@@ -59,8 +59,8 @@ private class EditorTextToolbar(
         base.showMenu(
             lastRect,
             onCopyRequested = { clipboard.setText(AnnotatedString(ctrl.plainText())); base.hide() },
-            onPasteRequested = onPaste,
-            onCutRequested = { clipboard.setText(AnnotatedString(ctrl.plainText())); ctrl.deleteAll(); base.hide() },
+            onPasteRequested = if (ctrl.readOnly) null else onPaste,
+            onCutRequested = if (ctrl.readOnly) null else ({ clipboard.setText(AnnotatedString(ctrl.plainText())); ctrl.deleteAll(); base.hide() }),
             onSelectAllRequested = null,
         )
     }

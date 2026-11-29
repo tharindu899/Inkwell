@@ -15,9 +15,16 @@ import com.inkwell.notes.editor.Ops
  * Compose state, undo / redo history and "please focus this block" requests.
  */
 @Stable
-class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
+class EditorController(
+    initial: Doc,
+    /** Reading mode: nothing can be edited. */
+    val readOnly: Boolean = false,
+    /** false = show [initial] exactly as given (reading mode already converted it). */
+    convert: Boolean = true,
+    private val markdownOn: () -> Boolean,
+) {
     // The note is shown as formatted Markdown when the MD switch is on, and as plain text (symbols visible) when it is off.
-    var doc by mutableStateOf(if (markdownOn()) Ops.markdownAll(initial, html = false) else Ops.toSource(initial))
+    var doc by mutableStateOf(if (!convert) initial else if (markdownOn()) Ops.markdownAll(initial, html = false) else Ops.toSource(initial))
         private set
 
     /** Increases on every content change (not on caret moves). The screen saves when it changes. */

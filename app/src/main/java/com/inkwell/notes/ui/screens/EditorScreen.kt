@@ -34,6 +34,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +109,9 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     var confirmDiscard by remember { mutableStateOf(false) }
     var notebookSheet by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
+    var reading by rememberSaveable(noteId) { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val view = LocalView.current
 
     fun commit() {
         val blank = note.title.isBlank() && note.content.isBlank()
@@ -156,7 +171,21 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             onBack()
         }
     }
-    BackHandler(enabled = true) { goBack() }
+    BackHandler(enabled = !reading) { goBack() }
+    BackHandler(enabled = reading) { reading = false }
+
+    // Reading mode: hide the phone's status / navigation bars (swipe from the edge shows them briefly).
+    DisposableEffect(reading) {
+        var ctx = view.context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+        val window = (ctx as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (reading) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
 
     val bodyStyle = TextStyle(
         fontFamily = if (store.serifBody) DisplayFont else BodyFont,
@@ -166,6 +195,25 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     )
     val notebook = store.notebook(note.notebookId)
     val words = remember(ctrl.version) { countWords(ctrl.toHtml()) }
+
+    if (reading) {
+        // The same note, shown as formatted Markdown. Built fresh each time, so nothing in the saved note changes.
+        val readCtrl = remember { EditorController(Ops.markdownAll(ctrl.doc), readOnly = true, convert = false) { true } }
+        ProvideEditorTextToolbar(readCtrl) {
+            LazyColumn(
+                Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.displayCutout),
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 80.dp),
+            ) {
+                if (note.title.isNotBlank()) {
+                    item(key = "readTitle") {
+                        Text(note.title, color = c.text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 14.dp))
+                    }
+                }
+                editorBlocks(readCtrl, EditorStyle(bodyStyle, false))
+            }
+        }
+        return
+    }
 
     ProvideEditorTextToolbar(ctrl) {
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().imePadding()) {
@@ -177,6 +225,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             InkIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", goBack)
             Box(Modifier.weight(1f))
             if (!store.autosave) InkButton("Save", { flush(); commit() })
+            InkIconButton(Icons.Rounded.AutoStories, "Reading mode", { flush(); focusManager.clearFocus(); reading = true })
             PinButton(note.pinned) {
                 val next = (store.notes.filter { it.pinned && it.pinOrder != null }.maxOfOrNull { it.pinOrder ?: 0 } ?: -1) + 1
                 change { it.copy(pinned = !it.pinned, pinOrder = if (!it.pinned) (it.pinOrder ?: next) else null) }

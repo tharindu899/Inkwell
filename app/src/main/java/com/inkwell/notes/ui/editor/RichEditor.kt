@@ -98,10 +98,10 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
     itemsIndexed(blocks, key = { _, b -> b.id }) { _, b ->
         when (b) {
             is TextBlock -> TextBlockRow(ctrl, b, numbers[b.id], style, placeholder = onlyEmpty)
-            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { DividerView(b) }
-            is ImageBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { ImageView(b) }
-            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { TableView(b) }
-            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { RawView(b) }
+            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { DividerView(b) }
+            is ImageBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { ImageView(b) }
+            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { TableView(b) }
+            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { RawView(b) }
         }
     }
 }
@@ -243,7 +243,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
             )
             Kind.Numbered -> Text("${number ?: 1}.", color = c.subText, style = st.body, modifier = Modifier.width(30.dp))
             Kind.Check -> {
-                CheckBox(b.checked, checkTop) { ctrl.toggleCheck(b.id) }
+                CheckBox(b.checked, checkTop) { if (!ctrl.readOnly) ctrl.toggleCheck(b.id) }
                 Box(Modifier.width(10.dp))
             }
             Kind.Quote -> {
@@ -263,6 +263,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
             BasicTextField(
                 value = tfv,
                 onValueChange = ::handle,
+                readOnly = ctrl.readOnly,
                 textStyle = style,
                 cursorBrush = SolidColor(c.accent),
                 visualTransformation = transformation,
