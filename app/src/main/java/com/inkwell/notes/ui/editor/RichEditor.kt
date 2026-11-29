@@ -9,9 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -150,6 +156,7 @@ private class MarksTransformation(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st: EditorStyle, placeholder: Boolean) {
     val c = Ink.colors
@@ -172,6 +179,20 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
             try { focus.requestFocus() } catch (e: IllegalStateException) { }
             ctrl.consumeFocus()
         }
+    }
+
+    // Keep the caret on screen while typing: whenever the text / caret moves in the focused block,
+    // ask the surrounding LazyColumn to scroll so the caret line (plus a little breathing room) is visible.
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val breathing = with(LocalDensity.current) { 36.dp.toPx() }
+    LaunchedEffect(tfv.text, tfv.selection, layout, focused) {
+        if (!focused) return@LaunchedEffect
+        val l = layout ?: return@LaunchedEffect
+        val len = l.layoutInput.text.length
+        val r = l.getCursorRect(tfv.selection.end.coerceIn(0, len))
+        bringIntoView.bringIntoView(Rect(r.left, r.top - breathing, r.right, r.bottom + breathing))
     }
 
     val style = remember(b.kind, b.align, b.checked, st.body, c) { textStyleFor(b, st.body, c.text, c.subText) }
@@ -238,6 +259,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                 textStyle = style,
                 cursorBrush = SolidColor(c.accent),
                 visualTransformation = transformation,
+                onTextLayout = { layout = it },
                 keyboardOptions = KeyboardOptions(
                     capitalization = if (isCode) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = st.spellcheck && !isCode,
@@ -246,7 +268,9 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focus)
+                    .bringIntoViewRequester(bringIntoView)
                     .onFocusChanged { f ->
+                        focused = f.isFocused
                         if (f.isFocused) ctrl.onSelection(b.id, maxOf(0, tfv.selection.start - 1), maxOf(0, tfv.selection.end - 1))
                     },
                 decorationBox = { inner ->

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
@@ -54,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.inkwell.notes.editor.Align
@@ -87,57 +90,68 @@ fun EditorToolbar(
     val inCode = kind == Kind.Code
     var linkDialog by remember { mutableStateOf(false) }
 
-    Row(
+    // Floating dock: a rounded pill with a soft shadow that hovers above the keyboard / nav bar,
+    // matching the bottom navigation pill used on the other screens.
+    val dockShape = RoundedCornerShape(28.dp)
+    Box(
         modifier
             .fillMaxWidth()
-            .background(c.surface)
-            .border(1.dp, c.border)
             .navigationBarsPadding()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
     ) {
-        Tool(Icons.Rounded.Undo, "Undo", enabled = ctrl.canUndo) { ctrl.undo() }
-        Tool(Icons.Rounded.Redo, "Redo", enabled = ctrl.canRedo) { ctrl.redo() }
-        Sep()
-        TextTool("MD", "Markdown shortcuts", active = markdownOn) { onToggleMarkdown() }
-        Sep()
-        Tool(Icons.Rounded.FormatBold, "Bold", fmt and Fmt.BOLD != 0, !inCode) { ctrl.toggleFmt(Fmt.BOLD) }
-        Tool(Icons.Rounded.FormatItalic, "Italic", fmt and Fmt.ITALIC != 0, !inCode) { ctrl.toggleFmt(Fmt.ITALIC) }
-        Tool(Icons.Rounded.FormatUnderlined, "Underline", fmt and Fmt.UNDERLINE != 0, !inCode) { ctrl.toggleFmt(Fmt.UNDERLINE) }
-        Tool(Icons.Rounded.StrikethroughS, "Strikethrough", fmt and Fmt.STRIKE != 0, !inCode) { ctrl.toggleFmt(Fmt.STRIKE) }
-        Sep()
-        TextTool("H1", "Heading 1", active = kind == Kind.H1) { ctrl.toggleKind(Kind.H1) }
-        TextTool("H2", "Heading 2", active = kind == Kind.H2) { ctrl.toggleKind(Kind.H2) }
-        TextTool("H3", "Heading 3", active = kind == Kind.H3) { ctrl.toggleKind(Kind.H3) }
-        TextTool("¶", "Paragraph", active = kind == Kind.Paragraph) {
-            if (kind != Kind.Paragraph && kind != null) ctrl.toggleKind(kind)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .shadow(10.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.22f))
+                .clip(dockShape)
+                .background(c.surface)
+                .border(1.dp, c.border, dockShape)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Tool(Icons.Rounded.Undo, "Undo", enabled = ctrl.canUndo) { ctrl.undo() }
+            Tool(Icons.Rounded.Redo, "Redo", enabled = ctrl.canRedo) { ctrl.redo() }
+            Sep()
+            TextTool("MD", "Markdown shortcuts", active = markdownOn) { onToggleMarkdown() }
+            Sep()
+            Tool(Icons.Rounded.FormatBold, "Bold", fmt and Fmt.BOLD != 0, !inCode) { ctrl.toggleFmt(Fmt.BOLD) }
+            Tool(Icons.Rounded.FormatItalic, "Italic", fmt and Fmt.ITALIC != 0, !inCode) { ctrl.toggleFmt(Fmt.ITALIC) }
+            Tool(Icons.Rounded.FormatUnderlined, "Underline", fmt and Fmt.UNDERLINE != 0, !inCode) { ctrl.toggleFmt(Fmt.UNDERLINE) }
+            Tool(Icons.Rounded.StrikethroughS, "Strikethrough", fmt and Fmt.STRIKE != 0, !inCode) { ctrl.toggleFmt(Fmt.STRIKE) }
+            Sep()
+            TextTool("H1", "Heading 1", active = kind == Kind.H1) { ctrl.toggleKind(Kind.H1) }
+            TextTool("H2", "Heading 2", active = kind == Kind.H2) { ctrl.toggleKind(Kind.H2) }
+            TextTool("H3", "Heading 3", active = kind == Kind.H3) { ctrl.toggleKind(Kind.H3) }
+            TextTool("¶", "Paragraph", active = kind == Kind.Paragraph) {
+                if (kind != Kind.Paragraph && kind != null) ctrl.toggleKind(kind)
+            }
+            Sep()
+            Tool(Icons.Rounded.FormatListBulleted, "Bullet list", kind == Kind.Bullet) { ctrl.toggleKind(Kind.Bullet) }
+            Tool(Icons.Rounded.FormatListNumbered, "Numbered list", kind == Kind.Numbered) { ctrl.toggleKind(Kind.Numbered) }
+            Tool(Icons.Rounded.Checklist, "Checklist", kind == Kind.Check) { ctrl.toggleKind(Kind.Check) }
+            Tool(Icons.Rounded.FormatQuote, "Quote", kind == Kind.Quote) { ctrl.toggleKind(Kind.Quote) }
+            Sep()
+            Tool(Icons.Rounded.FormatAlignLeft, "Align left", cur?.align == Align.Left && !inCode, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Left) }
+            Tool(Icons.Rounded.FormatAlignCenter, "Align center", cur?.align == Align.Center, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Center) }
+            Tool(Icons.Rounded.FormatAlignRight, "Align right", cur?.align == Align.Right, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Right) }
+            Tool(Icons.Rounded.FormatIndentIncrease, "Indent", enabled = kind?.isList == true) { ctrl.indent(1) }
+            Tool(Icons.Rounded.FormatIndentDecrease, "Outdent", enabled = kind?.isList == true) { ctrl.indent(-1) }
+            Sep()
+            Tool(Icons.Rounded.Highlight, "Highlight", fmt and Fmt.MARK != 0, !inCode) { ctrl.toggleFmt(Fmt.MARK) }
+            Tool(Icons.Rounded.Schedule, "Insert date and time", enabled = !inCode) {
+                ctrl.insertText(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()))
+            }
+            Tool(Icons.Rounded.Superscript, "Superscript", fmt and Fmt.SUP != 0, !inCode) { ctrl.toggleFmt(Fmt.SUP) }
+            Tool(Icons.Rounded.Subscript, "Subscript", fmt and Fmt.SUB != 0, !inCode) { ctrl.toggleFmt(Fmt.SUB) }
+            Sep()
+            Tool(Icons.Rounded.Link, "Link", Ops.linkAtSelection(doc) != null, !inCode) { linkDialog = true }
+            Tool(Icons.Rounded.HorizontalRule, "Divider") { ctrl.insertBlock(DividerBlock()) }
+            Tool(Icons.Rounded.Code, "Inline code", fmt and Fmt.CODE != 0, !inCode) { ctrl.toggleFmt(Fmt.CODE) }
+            Tool(Icons.Rounded.Terminal, "Code block", inCode) { ctrl.toggleKind(Kind.Code) }
+            Tool(Icons.Rounded.FormatClear, "Clear formatting", enabled = !inCode) { ctrl.clearFormat() }
         }
-        Sep()
-        Tool(Icons.Rounded.FormatListBulleted, "Bullet list", kind == Kind.Bullet) { ctrl.toggleKind(Kind.Bullet) }
-        Tool(Icons.Rounded.FormatListNumbered, "Numbered list", kind == Kind.Numbered) { ctrl.toggleKind(Kind.Numbered) }
-        Tool(Icons.Rounded.Checklist, "Checklist", kind == Kind.Check) { ctrl.toggleKind(Kind.Check) }
-        Tool(Icons.Rounded.FormatQuote, "Quote", kind == Kind.Quote) { ctrl.toggleKind(Kind.Quote) }
-        Sep()
-        Tool(Icons.Rounded.FormatAlignLeft, "Align left", cur?.align == Align.Left && !inCode, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Left) }
-        Tool(Icons.Rounded.FormatAlignCenter, "Align center", cur?.align == Align.Center, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Center) }
-        Tool(Icons.Rounded.FormatAlignRight, "Align right", cur?.align == Align.Right, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Right) }
-        Tool(Icons.Rounded.FormatIndentIncrease, "Indent", enabled = kind?.isList == true) { ctrl.indent(1) }
-        Tool(Icons.Rounded.FormatIndentDecrease, "Outdent", enabled = kind?.isList == true) { ctrl.indent(-1) }
-        Sep()
-        Tool(Icons.Rounded.Highlight, "Highlight", fmt and Fmt.MARK != 0, !inCode) { ctrl.toggleFmt(Fmt.MARK) }
-        Tool(Icons.Rounded.Schedule, "Insert date and time", enabled = !inCode) {
-            ctrl.insertText(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()))
-        }
-        Tool(Icons.Rounded.Superscript, "Superscript", fmt and Fmt.SUP != 0, !inCode) { ctrl.toggleFmt(Fmt.SUP) }
-        Tool(Icons.Rounded.Subscript, "Subscript", fmt and Fmt.SUB != 0, !inCode) { ctrl.toggleFmt(Fmt.SUB) }
-        Sep()
-        Tool(Icons.Rounded.Link, "Link", Ops.linkAtSelection(doc) != null, !inCode) { linkDialog = true }
-        Tool(Icons.Rounded.HorizontalRule, "Divider") { ctrl.insertBlock(DividerBlock()) }
-        Tool(Icons.Rounded.Code, "Inline code", fmt and Fmt.CODE != 0, !inCode) { ctrl.toggleFmt(Fmt.CODE) }
-        Tool(Icons.Rounded.Terminal, "Code block", inCode) { ctrl.toggleKind(Kind.Code) }
-        Tool(Icons.Rounded.FormatClear, "Clear formatting", enabled = !inCode) { ctrl.clearFormat() }
     }
 
     if (linkDialog) {
@@ -155,7 +169,7 @@ fun EditorToolbar(
 
 @Composable
 private fun Sep() {
-    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(Ink.colors.border))
+    Box(Modifier.padding(horizontal = 5.dp).width(1.dp).height(20.dp).clip(CircleShape).background(Ink.colors.border))
 }
 
 @Composable
@@ -168,7 +182,7 @@ private fun Tool(icon: ImageVector, desc: String, active: Boolean = false, enabl
             .alpha(if (enabled) 1f else 0.35f)
             .then(if (enabled) Modifier.pressScale(onClick) else Modifier)
             .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(bg),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, tint = fg, modifier = Modifier.size(21.dp)) }
@@ -180,7 +194,7 @@ private fun TextTool(label: String, desc: String, active: Boolean, onClick: () -
     val bg by animateColorAsState(if (active) c.inverse else androidx.compose.ui.graphics.Color.Transparent, tween(160), label = "textToolBg")
     val fg by animateColorAsState(if (active) c.onInverse else c.text, tween(160), label = "textToolFg")
     Box(
-        Modifier.pressScale(onClick).size(40.dp).clip(RoundedCornerShape(12.dp)).background(bg),
+        Modifier.pressScale(onClick).size(40.dp).clip(CircleShape).background(bg),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = fg, style = MaterialTheme.typography.labelLarge) }
 }
