@@ -2,7 +2,7 @@ package com.inkwell.notes.editor
 
 /** All editing operations. Pure functions: Doc in, Doc out (easy to test, easy to undo). */
 object Ops {
-    private val MD_START = Regex("^(#{1,3}|[-*+]|\\d{1,3}\\.|\\[ ?\\]|>)\\s")
+    private val MD_START = Regex("^(#{1,3}|[-*+]|\\d{1,3}\\.|\\[[ xX]?\\]|>)\\s")
 
     fun load(html: String): Doc = Doc.of(HtmlImport.parse(html))
     fun save(doc: Doc): String = HtmlExport.toHtml(doc.blocks)
@@ -100,6 +100,14 @@ object Ops {
                 sel = Sel(b.id, caret, caret)
                 pend = 0 // text typed right after the shortcut is plain, like on the web
             }
+        } else if (markdown && ins.length > 2 && b.kind != Kind.Code) {
+            // Pasted (or suggestion-committed) text: convert Markdown that is already complete in this line.
+            val (conv, removed) = mdLine(nb)
+            if (conv != nb) {
+                nb = conv
+                val nc = if (c >= newText.length) conv.text.length else (c - removed).coerceIn(0, conv.text.length)
+                sel = Sel(b.id, nc, nc)
+            }
         }
         return Doc(withBlock(doc, b.id, nb), sel, pend)
     }
@@ -132,19 +140,108 @@ object Ops {
         return null
     }
 
+    // ── Markdown in pasted text ──
+    private fun kindForMarker(marker: String): Kind = when {
+        marker.startsWith("#") -> when (marker.length) { 1 -> Kind.H1; 2 -> Kind.H2; else -> Kind.H3 }
+        marker == ">" -> Kind.Quote
+        marker.startsWith("[") -> Kind.Check
+        marker[0].isDigit() -> Kind.Numbered
+        else -> Kind.Bullet
+    }
+
+    private val INLINE_RE = listOf(
+        Triple(Regex("`[^`\\n]+`"), 1, Fmt.CODE),
+        Triple(Regex("\\*\\*(?=\\S)[^\\n]+?(?<=\\S)\\*\\*"), 2, Fmt.BOLD),
+        Triple(Regex("~~(?=\\S)[^\\n]+?(?<=\\S)~~"), 2, Fmt.STRIKE),
+        Triple(Regex("==(?=\\S)[^\\n]+?(?<=\\S)=="), 2, Fmt.MARK),
+        Triple(Regex("(?<![*\\w])\\*(?=[^\\s*])[^*\\n]+?(?<=[^\\s*])\\*(?!\\*)"), 1, Fmt.ITALIC),
+        Triple(Regex("(?<![A-Za-z0-9_])_(?=\\S)[^_\\n]+?(?<=\\S)_(?![A-Za-z0-9_])"), 1, Fmt.ITALIC),
+    )
+
+    private val DIVIDER_RE = Regex("(-{3,}|\\*{3,}|_{3,})")
+
+    /** Converts every complete inline marker pair in the block (markers inside `code` are left alone). */
+    private fun inlineAll(b: TextBlock): TextBlock {
+        var cur = b
+        for ((re, n, fmt) in INLINE_RE) {
+            while (true) {
+                val t = cur.text
+                val code = cur.marks.filter { it.fmt and Fmt.CODE != 0 }
+                val m = re.findAll(t).firstOrNull { r -> code.none { it.start < r.range.last + 1 && it.end > r.range.first } } ?: break
+                val open = m.range.first
+                val close = m.range.last + 1
+                var marks = Marks.mapEdit(cur.marks, close - n, n, 0)
+                marks = Marks.mapEdit(marks, open, n, 0)
+                val newText = t.substring(0, open) + t.substring(open + n, close - n) + t.substring(close)
+                marks = Marks.setFmt(marks, open, close - 2 * n, fmt, true, null, newText.length)
+                cur = cur.copy(text = newText, marks = marks)
+            }
+        }
+        return cur
+    }
+
+    /** One whole line of Markdown: block marker at the start (# - 1. > [ ]) plus inline markers. Returns block + chars removed from the start. */
+    private fun mdLine(b: TextBlock): Pair<TextBlock, Int> {
+        if (b.kind == Kind.Code) return b to 0
+        var nb = b
+        var removed = 0
+        val m = MD_START.find(b.text)
+        if (m != null) {
+            val marker = m.groupValues[1]
+            val cut = m.value.length
+            nb = b.copy(
+                kind = kindForMarker(marker),
+                checked = marker.startsWith("[") && marker.any { it == 'x' || it == 'X' },
+                text = b.text.substring(cut),
+                marks = Marks.slice(b.marks, cut, b.text.length),
+            )
+            removed = cut
+        }
+        return inlineAll(nb) to removed
+    }
+
+    private fun convertBlockMd(doc: Doc, id: Long): Doc {
+        val b = doc.text(id) ?: return doc
+        val (nb, removed) = mdLine(b)
+        if (nb == b) return doc
+        var sel = doc.sel
+        if (sel.id == id) {
+            fun map(x: Int) = if (x >= b.text.length) nb.text.length else (x - removed).coerceIn(0, nb.text.length)
+            sel = Sel(id, map(sel.start), map(sel.end))
+        }
+        return Doc(withBlock(doc, id, nb), sel, null)
+    }
+
+    private fun dividerLines(doc: Doc, ids: List<Long>): Doc {
+        var blocks = doc.blocks
+        for (id in ids) {
+            val t = blocks.firstOrNull { it.id == id } as? TextBlock ?: continue
+            if (id != doc.sel.id && t.kind == Kind.Paragraph && DIVIDER_RE.matches(t.text.trim())) {
+                blocks = blocks.map { if (it.id == id) DividerBlock() else it }
+            }
+        }
+        return if (blocks === doc.blocks) doc else doc.copy(blocks = blocks)
+    }
+
     private fun multiLine(doc: Doc, b: TextBlock, newText: String, c: Int, markdown: Boolean): Doc {
         val (p, d, ins) = diff(b.text, newText, c)
         val parts = ins.split('\n')
         val first = b.text.substring(0, p) + parts[0] + b.text.substring(p + d)
         var cur = applyEdit(doc, b.id, first, p + parts[0].length, markdown)
         var curId = b.id
+        val ids = arrayListOf(b.id)
         for (j in 1 until parts.size) {
             cur = split(cur, curId, cur.sel.end)
             curId = cur.sel.id
+            ids.add(curId)
             if (parts[j].isNotEmpty()) {
                 val t = cur.text(curId) ?: break
                 cur = applyEdit(cur, curId, parts[j] + t.text, parts[j].length, markdown)
             }
+        }
+        if (markdown) {
+            for (id in ids) cur = convertBlockMd(cur, id)
+            cur = dividerLines(cur, ids)
         }
         return cur
     }
