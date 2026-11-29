@@ -96,7 +96,8 @@ class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
     // ── select all ──
     fun selectAll() { allSelected = true }
     fun toggleSelectAll() { allSelected = !allSelected }
-    fun plainText(): String = Ops.plainText(doc)
+    /** Text that Copy / Cut put on the clipboard while everything is selected (whole note, nothing dropped). */
+    fun plainText(): String = Ops.copyText(doc)
 
     /** Cut / Delete while everything is selected. */
     fun deleteAll() {

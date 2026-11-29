@@ -97,10 +97,10 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
     itemsIndexed(blocks, key = { _, b -> b.id }) { _, b ->
         when (b) {
             is TextBlock -> TextBlockRow(ctrl, b, numbers[b.id], style, placeholder = onlyEmpty)
-            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }) { DividerView(b) }
-            is ImageBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }) { ImageView(b) }
-            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }) { TableView(b) }
-            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }) { RawView(b) }
+            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { DividerView(b) }
+            is ImageBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { ImageView(b) }
+            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { TableView(b) }
+            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected) { RawView(b) }
         }
     }
 }

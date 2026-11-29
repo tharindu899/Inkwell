@@ -234,7 +234,7 @@ object Ops {
         var curId = b.id
         val ids = arrayListOf(b.id)
         for (j in 1 until parts.size) {
-            cur = split(cur, curId, cur.sel.end)
+            cur = split(cur, curId, cur.sel.end, markdown)
             curId = cur.sel.id
             ids.add(curId)
             if (parts[j].isNotEmpty()) {
@@ -263,13 +263,14 @@ object Ops {
     }
 
     // ── Enter ──
-    fun split(doc: Doc, id: Long, at: Int): Doc {
+    /** [markdown] off: a line that only says ``` or --- stays ordinary text (no code block / divider). */
+    fun split(doc: Doc, id: Long, at: Int, markdown: Boolean = true): Doc {
         val i = doc.indexOf(id)
         if (i < 0) return doc
         val b = doc.blocks[i] as? TextBlock ?: return doc
         val blocks = doc.blocks.toMutableList()
 
-        if (b.kind == Kind.Paragraph) {
+        if (markdown && b.kind == Kind.Paragraph) {
             val t = b.text.trim()
             if (Regex("^`{3}[A-Za-z0-9_+#-]*$").matches(t)) {
                 blocks[i] = b.copy(kind = Kind.Code, text = "", marks = emptyList(), lang = t.removePrefix("```"))
@@ -522,13 +523,84 @@ object Ops {
         return doc.copy(blocks = doc.blocks.map { changed[it.id] ?: it }, pending = 0)
     }
 
-    /** The note as plain text, one line per block (what Copy / Cut put on the clipboard after "select all"). */
-    fun plainText(doc: Doc): String = doc.blocks.joinToString("\n") {
-        when (it) {
-            is TextBlock -> it.text
-            is DividerBlock -> "---"
-            else -> ""
+    /**
+     * The whole note as text for Copy / Cut after "select all". Nothing is dropped: headings, lists, checkboxes,
+     * quotes, code, dividers, tables, images and inline formatting are written as Markdown, and text that is
+     * already literal Markdown (Markdown mode off) is copied exactly as typed.
+     */
+    fun copyText(doc: Doc): String {
+        val numbers = numbering(doc.blocks)
+        val out = ArrayList<String>()
+        for (b in doc.blocks) {
+            when (b) {
+                is TextBlock -> {
+                    val body = inlineToMarkdown(b)
+                    val pad = "  ".repeat(if (b.kind.isList) b.indent.coerceIn(0, 7) else 0)
+                    out.add(
+                        when (b.kind) {
+                            Kind.Paragraph -> body
+                            Kind.H1 -> "# $body"
+                            Kind.H2 -> "## $body"
+                            Kind.H3 -> "### $body"
+                            Kind.Bullet -> "$pad- $body"
+                            Kind.Numbered -> "$pad${numbers[b.id] ?: 1}. $body"
+                            Kind.Check -> "$pad- [${if (b.checked) "x" else " "}] $body"
+                            Kind.Quote -> "> $body"
+                            Kind.Code -> "```${b.lang}\n${b.text}\n```"
+                        },
+                    )
+                }
+                is DividerBlock -> out.add("---")
+                is ImageBlock -> out.add(if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})")
+                is TableBlock -> out.add(tableToMarkdown(b))
+                is RawBlock -> out.add(b.html.replace(Regex("<[^>]*>"), " ").replace(Regex("[ \\t]+"), " ").trim())
+            }
         }
+        return out.joinToString("\n").trimEnd('\n', ' ')
+    }
+
+    private fun tableToMarkdown(t: TableBlock): String {
+        if (t.rows.isEmpty()) return ""
+        val cols = t.rows.maxOf { it.size }.coerceAtLeast(1)
+        fun row(r: List<String>) = "| " + (0 until cols).joinToString(" | ") { (r.getOrNull(it) ?: "").replace("|", "\\|").replace("\n", " ") } + " |"
+        val lines = ArrayList<String>()
+        val first = if (t.header) t.rows[0] else List(cols) { "" }
+        lines.add(row(first))
+        lines.add("|" + " --- |".repeat(cols))
+        for (r in (if (t.header) t.rows.drop(1) else t.rows)) lines.add(row(r))
+        return lines.joinToString("\n")
+    }
+
+    private fun inlineToMarkdown(b: TextBlock): String {
+        val t = b.text
+        if (t.isEmpty() || b.marks.isEmpty() || b.kind == Kind.Code) return t
+        val sb = StringBuilder()
+        var i = 0
+        fun bitsAt(k: Int) = Marks.fmtAt(b.marks, k) and (Fmt.BOLD or Fmt.ITALIC or Fmt.STRIKE or Fmt.MARK or Fmt.CODE or Fmt.LINK)
+        while (i < t.length) {
+            val bits = bitsAt(i)
+            val link = if (bits and Fmt.LINK != 0) Marks.linkAt(b.marks, i) else null
+            var j = i + 1
+            while (j < t.length && bitsAt(j) == bits && (if (bits and Fmt.LINK != 0) Marks.linkAt(b.marks, j) else null) == link) j++
+            val seg = t.substring(i, j)
+            val core = seg.trim()
+            if (bits == 0 || core.isEmpty()) {
+                sb.append(seg)
+            } else {
+                val lead = seg.substring(0, seg.length - seg.trimStart().length)
+                val trail = seg.substring(seg.trimEnd().length)
+                var w = core
+                if (bits and Fmt.CODE != 0) w = "`$w`"
+                if (bits and Fmt.MARK != 0) w = "==$w=="
+                if (bits and Fmt.STRIKE != 0) w = "~~$w~~"
+                if (bits and Fmt.ITALIC != 0) w = "*$w*"
+                if (bits and Fmt.BOLD != 0) w = "**$w**"
+                if (link != null) w = "[$w]($link)"
+                sb.append(lead).append(w).append(trail)
+            }
+            i = j
+        }
+        return sb.toString()
     }
 
     /** Replaces the whole note by [text] (typing / pasting / deleting while everything is selected). */
