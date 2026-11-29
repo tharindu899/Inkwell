@@ -556,6 +556,4 @@ object Ops {
         }
         return out
     }
-
-    fun plainText(doc: Doc): String = doc.blocks.joinToString("\n") { if (it is TextBlock) it.text else "" }.trim()
 }
