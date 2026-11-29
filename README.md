@@ -1,15 +1,25 @@
-# Inkwell Native - Parts 1 to 5 (Soft Bento UI + real data layer)
+# Inkwell Native - Parts 1 to 6 (Soft Bento UI + data layer + rich editor)
 
 Package: `com.inkwell.notes` (copy the files under `app/src/main/java/com/inkwell/notes/` into your project).
 
-## Part 5 (new): real data layer
+## Part 6 (new): rich editor built from the web Editor.jsx
+Everything is native Compose, no WebView. Notes are still saved as the same HTML the web editor uses (checklists, code blocks, figures, tables, text-align ...), so notes open fine in both apps.
+- `editor/` is plain Kotlin (no Android): Model, Marks (inline format ranges), Html + HtmlImport (reads web HTML), HtmlExport (writes web HTML), Ops (typing, Enter, Backspace, markdown shortcuts, lists, undo-friendly immutable Doc). Unknown HTML blocks (e.g. details) are kept verbatim
+- `ui/editor/` is the Compose layer: EditorController (history + focus), RichEditor (one text field per block), BlockViews, EditorToolbar
+- Tools (same as web): undo / redo, markdown shortcuts on/off, bold, italic, underline, strike, H1-H3 / paragraph, bullet / numbered / checklist (animated checkbox) / quote, align left-center-right, indent / outdent (nested lists), highlight, date-time, superscript, subscript, link, divider, inline code, code block, clear formatting
+- Markdown shortcuts: `# ` `## ` `### ` `- ` `* ` `1. ` `[] ` `> ` and `` ``` `` / `---` + Enter. Enter on an empty list item leaves the list, Backspace at the start of a block turns it into a paragraph or merges it with the previous one
+- Auto-save 0.7 s after the last change, and when you leave the screen or the app goes to the background
+- Still to come (next part): tables you can edit, photos, drawing, code block buttons (copy / bottom / delete), reading mode, markdown source mode, export, toolbar customiser
+- `tools/editor-core-tests/` has the test file that was run against the `editor/` package (about 110 checks: HTML round trips, formatting, Enter / Backspace, lists, links)
+
+## Part 5: real data layer
 - Notes + notebooks are saved to files in the app's private folder (`iw_notes.json`, `iw_notebooks.json`) in the SAME JSON shape as the web app (ISO dates, notebookName/notebookColor, unknown fields kept). Saved ~0.4 s after every change. Settings, theme, recent searches and the signed-in profile are saved too, so the app opens straight into Home on the next launch
 - First launch creates a Welcome note
 - Real Google Sign-In (Credential Manager) + Drive `appDataFolder` backup / restore of `inkwell-sync.json` (same file and format as the web app, so both apps can restore each other's backups)
 - Export / Import JSON through the system file picker (import skips duplicate ids, like the web app)
 - Check for updates reads your GitHub Releases (repo comes from GITHUB_REPOSITORY at build time) and opens the APK download
 - Profile photo from Google (Coil)
-- TEMPORARY plain-text Editor screen (title, tags, notebook, pin, delete, autosave, font size, serif option). Notes with web formatting show a read-only body so nothing is flattened. Your rich Kotlin editor replaces the body field later
+- Editor screen with title, tags, notebook, pin, delete and auto-save (the body is the rich editor from Part 6)
 
 ### One-time Google setup (same Cloud project as your web/Capacitor app)
 1. GitHub secret `VITE_GOOGLE_CLIENT_ID` = your **Web** OAuth client ID (already used by the web build; the workflow passes it as GOOGLE_WEB_CLIENT_ID)

@@ -3,37 +3,37 @@ package com.inkwell.notes.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +41,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.inkwell.notes.data.InkStore
+import com.inkwell.notes.editor.Ops
+import com.inkwell.notes.editor.TextBlock
 import com.inkwell.notes.model.Note
 import com.inkwell.notes.ui.components.ConfirmDialog
 import com.inkwell.notes.ui.components.InkButton
@@ -56,38 +63,40 @@ import com.inkwell.notes.ui.components.InkTextField
 import com.inkwell.notes.ui.components.SheetItem
 import com.inkwell.notes.ui.components.notebookIcon
 import com.inkwell.notes.ui.components.pressScale
+import com.inkwell.notes.ui.editor.EditorController
+import com.inkwell.notes.ui.editor.EditorStyle
+import com.inkwell.notes.ui.editor.EditorToolbar
+import com.inkwell.notes.ui.editor.editorBlocks
 import com.inkwell.notes.ui.theme.BodyFont
 import com.inkwell.notes.ui.theme.DisplayFont
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.util.countWords
 import com.inkwell.notes.util.formatRelative
-import com.inkwell.notes.util.stripHtml
+import kotlinx.coroutines.delay
 
 /**
- * TEMPORARY plain-text editor so you can create and edit notes with the real data layer.
- * Your rich Kotlin editor (parts 1-8) replaces the body field later; everything else here
- * (title, tags, notebook, pin, delete, autosave) already talks to InkStore the right way.
- *
- * Notes that contain web formatting (headings, lists, bold ...) show their body read-only,
- * so formatting is never destroyed by this plain editor.
+ * Note editor: title, notebook, tags and the rich block editor (see ui/editor).
+ * The body is saved as the same HTML the web editor uses.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: () -> Unit) {
     val c = Ink.colors
+    val isNew = remember(noteId) { store.noteById(noteId) == null }
     var note by remember(noteId) {
         mutableStateOf(store.noteById(noteId) ?: store.newNote(notebookId, store.pendingNewTag).also { store.pendingNewTag = null })
     }
-    var body by remember(noteId) { mutableStateOf(htmlToPlain(note.content)) }
-    val rich = remember(noteId) { isRichHtml(note.content) }
+    val ctrl = remember(noteId) { EditorController(Ops.load(note.content)) { store.markdownMode } }
+    val titleFocus = remember { FocusRequester() }
     var dirty by remember { mutableStateOf(false) }
+    var syncedVersion by remember(noteId) { mutableStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var notebookSheet by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
 
     fun commit() {
-        val blank = note.title.isBlank() && note.content.stripHtml().isBlank()
+        val blank = note.title.isBlank() && note.content.isBlank()
         if (blank && store.noteById(note.id) == null) return
         store.saveNote(note)
         dirty = false
@@ -99,20 +108,52 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         if (store.autosave) commit()
     }
 
+    /** Copies the editor document into the note (HTML) when it changed. */
+    fun flush() {
+        if (ctrl.version != syncedVersion) {
+            syncedVersion = ctrl.version
+            val html = ctrl.toHtml()
+            change { it.copy(content = html, markdown = "") }
+        }
+    }
+
     fun addTag() {
         val t = tagInput.trim().trimStart('#')
         if (t.isNotEmpty() && t !in note.tags) change { it.copy(tags = it.tags + t) }
         tagInput = ""
     }
 
+    fun focusBody(atEnd: Boolean) {
+        val target = (if (atEnd) ctrl.doc.blocks.lastOrNull { it is TextBlock } else ctrl.doc.blocks.firstOrNull { it is TextBlock }) as? TextBlock ?: return
+        val pos = if (atEnd) target.text.length else 0
+        ctrl.onSelection(target.id, pos, pos)
+        ctrl.focus(target.id)
+    }
+
+    // Save shortly after the last change, and always when leaving.
+    LaunchedEffect(ctrl.version) {
+        if (ctrl.version != syncedVersion) {
+            delay(700)
+            flush()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { flush() }
+    LaunchedEffect(noteId) {
+        if (isNew) {
+            delay(250)
+            try { titleFocus.requestFocus() } catch (e: IllegalStateException) { }
+        }
+    }
+
     val goBack: () -> Unit = {
+        flush()
         if (dirty && !store.autosave) {
             confirmDiscard = true
         } else {
             onBack()
         }
     }
-    BackHandler(enabled = dirty && !store.autosave) { confirmDiscard = true }
+    BackHandler(enabled = true) { goBack() }
 
     val bodyStyle = TextStyle(
         fontFamily = if (store.serifBody) DisplayFont else BodyFont,
@@ -121,6 +162,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         color = c.text,
     )
     val notebook = store.notebook(note.notebookId)
+    val words = remember(ctrl.version) { countWords(ctrl.toHtml()) }
 
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().imePadding()) {
         Row(
@@ -130,7 +172,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         ) {
             InkIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", goBack)
             Box(Modifier.weight(1f))
-            if (!store.autosave) InkButton("Save", { commit() })
+            if (!store.autosave) InkButton("Save", { flush(); commit() })
             PinButton(note.pinned) {
                 val next = (store.notes.filter { it.pinned && it.pinOrder != null }.maxOfOrNull { it.pinOrder ?: 0 } ?: -1) + 1
                 change { it.copy(pinned = !it.pinned, pinOrder = if (!it.pinned) (it.pinOrder ?: next) else null) }
@@ -138,100 +180,83 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             InkIconButton(Icons.Rounded.Delete, "Delete note", { confirmDelete = true })
         }
 
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "meta") {
                 Row(
-                    Modifier.pressScale { notebookSheet = true }.clip(CircleShape).background(c.surface)
-                        .border(1.dp, c.border, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(notebookIcon(notebook?.icon ?: "book"), null, tint = c.subText, modifier = Modifier.size(15.dp))
-                    Text(notebook?.name ?: "No notebook", color = c.text, style = MaterialTheme.typography.labelLarge)
-                }
-                Text(formatRelative(note.updatedAt), color = c.subText, style = MaterialTheme.typography.labelMedium)
-            }
-
-            BasicTextField(
-                value = note.title,
-                onValueChange = { v -> change { it.copy(title = v) } },
-                textStyle = MaterialTheme.typography.headlineMedium.copy(color = c.text),
-                cursorBrush = SolidColor(c.accent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth(),
-                decorationBox = { inner ->
-                    Box {
-                        if (note.title.isEmpty()) {
-                            Text("Title", color = c.subText, style = MaterialTheme.typography.headlineMedium)
-                        }
-                        inner()
-                    }
-                },
-            )
-
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                note.tags.forEach { tag ->
-                    val p = c.pastels[0]
-                    Row(
-                        Modifier.pressScale { change { it.copy(tags = it.tags - tag) } }.clip(CircleShape)
-                            .background(p.container).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text("#$tag", color = p.title, style = MaterialTheme.typography.labelLarge)
-                        Icon(Icons.Rounded.Close, "Remove tag $tag", tint = p.body, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-            InkTextField(tagInput, { if (it.length <= 30) tagInput = it }, "Add a tag and press done", onDone = { addTag() })
-
-            if (rich) {
-                val shape = RoundedCornerShape(18.dp)
-                Row(
-                    Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(14.dp),
+                    Modifier.padding(bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Rounded.Info, null, tint = c.subText, modifier = Modifier.size(18.dp))
-                    Text(
-                        "This note has rich formatting. The body is read-only here so nothing gets flattened.",
-                        color = c.subText, style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Row(
+                        Modifier.pressScale { notebookSheet = true }.clip(CircleShape).background(c.surface)
+                            .border(1.dp, c.border, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(notebookIcon(notebook?.icon ?: "book"), null, tint = c.subText, modifier = Modifier.size(15.dp))
+                        Text(notebook?.name ?: "No notebook", color = c.text, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Text(formatRelative(note.updatedAt), color = c.subText, style = MaterialTheme.typography.labelMedium)
                 }
-                Text(body, style = bodyStyle)
-            } else {
+            }
+            item(key = "title") {
                 BasicTextField(
-                    value = body,
-                    onValueChange = { v ->
-                        body = v
-                        change { it.copy(content = plainToHtml(v)) }
-                    },
-                    textStyle = bodyStyle,
+                    value = note.title,
+                    onValueChange = { v -> change { it.copy(title = v) } },
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        autoCorrectEnabled = store.spellcheck,
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusBody(atEnd = false) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(titleFocus),
                     decorationBox = { inner ->
                         Box {
-                            if (body.isEmpty()) Text("Start writing…", color = c.subText, style = bodyStyle)
+                            if (note.title.isEmpty()) Text("Title", color = c.subText, style = MaterialTheme.typography.headlineMedium)
                             inner()
                         }
                     },
                 )
             }
+            item(key = "tags") {
+                Column(Modifier.padding(top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (note.tags.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            note.tags.forEach { tag ->
+                                val p = c.pastels[0]
+                                Row(
+                                    Modifier.pressScale { change { it.copy(tags = it.tags - tag) } }.clip(CircleShape)
+                                        .background(p.container).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text("#$tag", color = p.title, style = MaterialTheme.typography.labelLarge)
+                                    Icon(Icons.Rounded.Close, "Remove tag $tag", tint = p.body, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                    InkTextField(tagInput, { if (it.length <= 30) tagInput = it }, "Add a tag and press done", onDone = { addTag() })
+                }
+            }
+            editorBlocks(ctrl, EditorStyle(bodyStyle, store.spellcheck))
+            item(key = "tail") {
+                // Tapping the empty area under the note puts the caret at the end.
+                Box(
+                    Modifier.fillMaxWidth().height(180.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusBody(atEnd = true) },
+                )
+            }
         }
 
         Text(
-            "${countWords(note.content)} words · ${if (dirty) "Unsaved changes" else "Saved"}",
+            "$words words · ${if (dirty || ctrl.version != syncedVersion) "Unsaved changes" else "Saved"}",
             color = c.subText,
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
         )
+        EditorToolbar(ctrl, store.markdownMode, onToggleMarkdown = { store.setPref("markdownMode", !store.markdownMode) })
     }
 
     if (notebookSheet) {
@@ -278,21 +303,3 @@ private fun PinButton(pinned: Boolean, onClick: () -> Unit) {
         Icon(Icons.Rounded.PushPin, if (pinned) "Unpin" else "Pin", tint = if (pinned) c.onAccent else c.text, modifier = Modifier.size(20.dp))
     }
 }
-
-private fun htmlToPlain(html: String): String = html
-    .replace(Regex("<p>\\s*<br\\s*/?>\\s*</p>", RegexOption.IGNORE_CASE), "<p></p>")
-    .replace(Regex("</p>\\s*", RegexOption.IGNORE_CASE), "\n")
-    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-    .replace(Regex("<[^>]*>"), "")
-    .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
-    .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
-    .trimEnd('\n')
-
-private fun plainToHtml(text: String): String =
-    text.split("\n").joinToString("") { line ->
-        "<p>" + line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</p>"
-    }
-
-/** True when the HTML has anything besides paragraphs and line breaks. */
-private fun isRichHtml(html: String): Boolean =
-    Regex("<(?!/?p>|br\\s*/?>)[a-zA-Z]", RegexOption.IGNORE_CASE).containsMatchIn(html)

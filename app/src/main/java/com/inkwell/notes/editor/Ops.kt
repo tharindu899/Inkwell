@@ -1,0 +1,357 @@
+package com.inkwell.notes.editor
+
+/** All editing operations. Pure functions: Doc in, Doc out (easy to test, easy to undo). */
+object Ops {
+    private val MD_START = Regex("^(#{1,3}|[-*+]|\\d{1,3}\\.|\\[ ?\\]|>)\\s")
+
+    fun load(html: String): Doc = Doc.of(HtmlImport.parse(html))
+    fun save(doc: Doc): String = HtmlExport.toHtml(doc.blocks)
+
+    private fun withBlock(doc: Doc, id: Long, nb: Block): List<Block> = doc.blocks.map { if (it.id == id) nb else it }
+
+    fun setSelection(doc: Doc, id: Long, start: Int, end: Int): Doc {
+        val len = doc.text(id)?.text?.length ?: 0
+        val s = Sel(id, start.coerceIn(0, len), end.coerceIn(0, len))
+        return if (s == doc.sel) doc else doc.copy(sel = s, pending = null)
+    }
+
+    // ── typing ──
+    private data class Diff(val p: Int, val d: Int, val ins: String)
+
+    private fun diff(old: String, new: String, caret: Int): Diff {
+        var p = 0
+        val maxP = minOf(old.length, new.length)
+        while (p < maxP && old[p] == new[p]) p++
+        var s = 0
+        while (s < old.length - p && s < new.length - p && old[old.length - 1 - s] == new[new.length - 1 - s]) s++
+        var d = old.length - p - s
+        var ins = new.substring(p, new.length - s)
+        // Repeated characters make the diff ambiguous. The caret tells us where the typing really happened.
+        if (d == 0 && ins.isNotEmpty()) {
+            val cp = caret - ins.length
+            if (cp in 0..old.length && old.substring(0, cp) + new.substring(cp, caret) + old.substring(cp) == new) {
+                p = cp
+                ins = new.substring(cp, caret)
+            }
+        } else if (ins.isEmpty() && d > 0) {
+            if (caret in 0..old.length - d && old.substring(0, caret) + old.substring(caret + d) == new) p = caret
+        }
+        return Diff(p, d, ins)
+    }
+
+    fun applyEdit(doc: Doc, id: Long, newText: String, caret: Int, markdown: Boolean = true): Doc {
+        val i = doc.indexOf(id)
+        if (i < 0) return doc
+        val b = doc.blocks[i] as? TextBlock ?: return doc
+        val c = caret.coerceIn(0, newText.length)
+        if (newText == b.text) return setSelection(doc, id, c, c)
+        if (b.kind == Kind.Code) return editCode(doc, b, newText, c)
+        if (newText.indexOf('\n') >= 0) return multiLine(doc, b, newText, c, markdown)
+        return simpleEdit(doc, b, newText, c, markdown)
+    }
+
+    private fun styleForInsert(doc: Doc, b: TextBlock, p: Int): Pair<Int, String?> {
+        val old = b.marks
+        if (doc.pending != null && doc.sel.id == b.id) {
+            val bits = doc.pending
+            val link = if (bits and Fmt.LINK != 0) (Marks.linkAt(old, p - 1) ?: Marks.linkAt(old, p)) else null
+            return bits to link
+        }
+        if (b.text.isEmpty()) return 0 to null
+        var f = Marks.fmtAt(old, if (p > 0) p - 1 else 0)
+        var link: String? = null
+        if (f and Fmt.LINK != 0) {
+            val before = Marks.linkAt(old, p - 1)
+            val inside = p > 0 && p < b.text.length && before != null && before == Marks.linkAt(old, p)
+            if (inside) link = before else f = f and Fmt.LINK.inv()
+        }
+        return f to link
+    }
+
+    private fun simpleEdit(doc: Doc, b: TextBlock, newText: String, c: Int, markdown: Boolean): Doc {
+        val (p, d, ins) = diff(b.text, newText, c)
+        var marks = Marks.mapEdit(b.marks, p, d, ins.length)
+        marks = if (ins.isNotEmpty()) {
+            val (bits, link) = styleForInsert(doc, b, p)
+            Marks.overrideRange(marks, p, p + ins.length, bits, link, newText.length)
+        } else Marks.normalize(marks, newText.length)
+        var nb = b.copy(text = newText, marks = marks)
+        var sel = Sel(b.id, c, c)
+        if (markdown && ins == " " && b.kind == Kind.Paragraph) {
+            val m = MD_START.find(newText)
+            val marker = m?.groupValues?.get(1)
+            if (marker != null && p == marker.length) {
+                val kind = when {
+                    marker.startsWith("#") -> when (marker.length) { 1 -> Kind.H1; 2 -> Kind.H2; else -> Kind.H3 }
+                    marker == ">" -> Kind.Quote
+                    marker.startsWith("[") -> Kind.Check
+                    marker[0].isDigit() -> Kind.Numbered
+                    else -> Kind.Bullet
+                }
+                val rest = newText.substring(p + 1)
+                nb = nb.copy(kind = kind, text = rest, marks = Marks.slice(marks, p + 1, newText.length))
+                sel = Sel(b.id, 0, 0)
+            }
+        }
+        return Doc(withBlock(doc, b.id, nb), sel, null)
+    }
+
+    private fun multiLine(doc: Doc, b: TextBlock, newText: String, c: Int, markdown: Boolean): Doc {
+        val (p, d, ins) = diff(b.text, newText, c)
+        val parts = ins.split('\n')
+        val first = b.text.substring(0, p) + parts[0] + b.text.substring(p + d)
+        var cur = applyEdit(doc, b.id, first, p + parts[0].length, markdown)
+        var curId = b.id
+        for (j in 1 until parts.size) {
+            cur = split(cur, curId, cur.sel.end)
+            curId = cur.sel.id
+            if (parts[j].isNotEmpty()) {
+                val t = cur.text(curId) ?: break
+                cur = applyEdit(cur, curId, parts[j] + t.text, parts[j].length, markdown)
+            }
+        }
+        return cur
+    }
+
+    private fun editCode(doc: Doc, b: TextBlock, newText: String, c: Int): Doc {
+        if (newText.endsWith("\n\n") && c == newText.length && newText.length > b.text.length) {
+            val trimmed = b.copy(text = newText.dropLast(2))
+            val para = TextBlock()
+            val i = doc.indexOf(b.id)
+            val blocks = doc.blocks.toMutableList()
+            blocks[i] = trimmed
+            blocks.add(i + 1, para)
+            return Doc(blocks, Sel(para.id, 0, 0), null)
+        }
+        return Doc(withBlock(doc, b.id, b.copy(text = newText, marks = emptyList())), Sel(b.id, c, c), null)
+    }
+
+    // ── Enter ──
+    fun split(doc: Doc, id: Long, at: Int): Doc {
+        val i = doc.indexOf(id)
+        if (i < 0) return doc
+        val b = doc.blocks[i] as? TextBlock ?: return doc
+        val blocks = doc.blocks.toMutableList()
+
+        if (b.kind == Kind.Paragraph) {
+            val t = b.text.trim()
+            if (Regex("^`{3}[A-Za-z0-9_+#-]*$").matches(t)) {
+                blocks[i] = b.copy(kind = Kind.Code, text = "", marks = emptyList(), lang = t.removePrefix("```"))
+                return Doc(blocks, Sel(b.id, 0, 0), null)
+            }
+            if (t == "---" || t == "***" || t == "___") {
+                val para = TextBlock()
+                blocks[i] = DividerBlock()
+                blocks.add(i + 1, para)
+                return Doc(blocks, Sel(para.id, 0, 0), null)
+            }
+        }
+        if (b.text.isEmpty() && (b.kind.isList || b.kind == Kind.Quote)) {
+            blocks[i] = if (b.indent > 0 && b.kind.isList) b.copy(indent = b.indent - 1) else b.copy(kind = Kind.Paragraph, checked = false, indent = 0)
+            return Doc(blocks, Sel(b.id, 0, 0), null)
+        }
+        val a = at.coerceIn(0, b.text.length)
+        if (a == 0 && b.text.isNotEmpty()) {
+            val above = TextBlock(Ids.next(), if (b.kind.isList) b.kind else Kind.Paragraph, "", emptyList(), b.indent, false, b.align)
+            blocks.add(i, above)
+            return Doc(blocks, Sel(b.id, 0, 0), null)
+        }
+        val left = b.copy(text = b.text.substring(0, a), marks = Marks.slice(b.marks, 0, a))
+        val rightKind = if (b.kind.isHeading) Kind.Paragraph else b.kind
+        val right = TextBlock(
+            Ids.next(), rightKind, b.text.substring(a), Marks.slice(b.marks, a, b.text.length),
+            b.indent, false, b.align,
+        )
+        blocks[i] = left
+        blocks.add(i + 1, right)
+        return Doc(blocks, Sel(right.id, 0, 0), null)
+    }
+
+    // ── Backspace at the very start of a block ──
+    fun backspaceAtStart(doc: Doc, id: Long): Doc {
+        val i = doc.indexOf(id)
+        if (i < 0) return doc
+        val b = doc.blocks[i] as? TextBlock ?: return doc
+        val blocks = doc.blocks.toMutableList()
+        if (b.kind != Kind.Paragraph) {
+            blocks[i] = if (b.kind.isList && b.indent > 0) b.copy(indent = b.indent - 1) else b.copy(kind = Kind.Paragraph, checked = false, indent = 0)
+            return Doc(blocks, Sel(b.id, 0, 0), null)
+        }
+        if (i == 0) return doc.copy(sel = Sel(b.id, 0, 0), pending = null)
+        val prev = blocks[i - 1]
+        if (prev is TextBlock) {
+            val joinAt = prev.text.length
+            blocks[i - 1] = prev.copy(
+                text = prev.text + b.text,
+                marks = Marks.normalize(prev.marks + Marks.shift(if (prev.kind == Kind.Code) emptyList() else b.marks, joinAt), prev.text.length + b.text.length),
+            )
+            blocks.removeAt(i)
+            return Doc(blocks, Sel(prev.id, joinAt, joinAt), null)
+        }
+        blocks.removeAt(i - 1)
+        return Doc(blocks, Sel(b.id, 0, 0), null)
+    }
+
+    // ── block formatting ──
+    fun toggleKind(doc: Doc, kind: Kind): Doc {
+        val b = doc.current ?: return doc
+        val target = if (b.kind == kind) Kind.Paragraph else kind
+        var nb = b.copy(kind = target)
+        nb = if (target.isList) nb.copy(checked = if (target == Kind.Check) b.checked else false)
+        else nb.copy(indent = 0, checked = false)
+        if (target == Kind.Code) nb = nb.copy(marks = emptyList())
+        return doc.copy(blocks = withBlock(doc, b.id, nb), pending = null)
+    }
+
+    fun setAlign(doc: Doc, align: Align): Doc {
+        val b = doc.current ?: return doc
+        if (b.kind.isList || b.kind == Kind.Code) return doc
+        return doc.copy(blocks = withBlock(doc, b.id, b.copy(align = if (b.align == align) Align.Left else align)))
+    }
+
+    fun indent(doc: Doc, delta: Int): Doc {
+        val b = doc.current ?: return doc
+        if (!b.kind.isList) return doc
+        val i = doc.indexOf(b.id)
+        val prevIndent = (doc.blocks.getOrNull(i - 1) as? TextBlock)?.takeIf { it.kind.isList }?.indent ?: -1
+        val n = (b.indent + delta).coerceIn(0, minOf(5, prevIndent + 1).coerceAtLeast(0))
+        return if (n == b.indent) doc else doc.copy(blocks = withBlock(doc, b.id, b.copy(indent = n)))
+    }
+
+    fun toggleCheck(doc: Doc, id: Long): Doc {
+        val b = doc.text(id) ?: return doc
+        if (b.kind != Kind.Check) return doc
+        return doc.copy(blocks = withBlock(doc, id, b.copy(checked = !b.checked)))
+    }
+
+    // ── inline formatting ──
+    /** Format bits that are on at the caret / across the selection (for toolbar highlighting). */
+    fun activeFmt(doc: Doc): Int {
+        val b = doc.current ?: return 0
+        val s = doc.sel
+        if (!s.collapsed) {
+            var bits = 0
+            for (f in Fmt.ALL) if (Marks.coversAll(b.marks, s.lo, s.hi, f)) bits = bits or f
+            return bits
+        }
+        doc.pending?.let { return it }
+        if (b.text.isEmpty() || s.lo == 0) return 0
+        return Marks.fmtAt(b.marks, s.lo - 1) and Fmt.LINK.inv()
+    }
+
+    fun toggleFmt(doc: Doc, bit: Int): Doc {
+        val b = doc.current ?: return doc
+        if (b.kind == Kind.Code) return doc
+        val s = doc.sel
+        val exclusive = when (bit) { Fmt.SUP -> Fmt.SUB; Fmt.SUB -> Fmt.SUP; else -> 0 }
+        if (s.collapsed) {
+            var cur = activeFmt(doc) xor bit
+            if (exclusive != 0 && cur and bit != 0) cur = cur and exclusive.inv()
+            return doc.copy(pending = cur)
+        }
+        val on = !Marks.coversAll(b.marks, s.lo, s.hi, bit)
+        var marks = Marks.setFmt(b.marks, s.lo, s.hi, bit, on, null, b.text.length)
+        if (on && exclusive != 0) marks = Marks.setFmt(marks, s.lo, s.hi, exclusive, false, null, b.text.length)
+        return doc.copy(blocks = withBlock(doc, b.id, b.copy(marks = marks)))
+    }
+
+    fun linkAtSelection(doc: Doc): String? {
+        val b = doc.current ?: return null
+        val s = doc.sel
+        return Marks.linkAt(b.marks, if (s.collapsed) maxOf(0, s.lo - 1) else s.lo)
+    }
+
+    /** Sets, changes or (blank url) removes a link on the selection; with a collapsed caret it inserts the url as link text. */
+    fun setLink(doc: Doc, url: String): Doc {
+        val b = doc.current ?: return doc
+        if (b.kind == Kind.Code) return doc
+        val s = doc.sel
+        val clean = url.trim()
+        if (s.collapsed) {
+            val existing = b.marks.firstOrNull { it.fmt == Fmt.LINK && s.lo > it.start && s.lo <= it.end }
+            if (existing != null) {
+                val marks = Marks.setFmt(b.marks, existing.start, existing.end, Fmt.LINK, clean.isNotEmpty(), clean, b.text.length)
+                return doc.copy(blocks = withBlock(doc, b.id, b.copy(marks = marks)))
+            }
+            if (clean.isEmpty()) return doc
+            val text = b.text.substring(0, s.lo) + clean + b.text.substring(s.lo)
+            val marks = Marks.mapEdit(b.marks, s.lo, 0, clean.length)
+            val withLink = Marks.setFmt(marks, s.lo, s.lo + clean.length, Fmt.LINK, true, clean, text.length)
+            val nb = b.copy(text = text, marks = withLink)
+            return Doc(withBlock(doc, b.id, nb), Sel(b.id, s.lo + clean.length, s.lo + clean.length), null)
+        }
+        var from = s.lo
+        var to = s.hi
+        if (clean.isEmpty()) {
+            // Removing a link removes the whole link, not just the selected part of it.
+            for (m in b.marks) if (m.fmt == Fmt.LINK && m.start < s.hi && m.end > s.lo) { from = minOf(from, m.start); to = maxOf(to, m.end) }
+        }
+        val marks = Marks.setFmt(b.marks, from, to, Fmt.LINK, clean.isNotEmpty(), clean.ifEmpty { null }, b.text.length)
+        return doc.copy(blocks = withBlock(doc, b.id, b.copy(marks = marks)))
+    }
+
+    fun clearFormat(doc: Doc): Doc {
+        val b = doc.current ?: return doc
+        val s = doc.sel
+        val (from, to) = if (s.collapsed) 0 to b.text.length else s.lo to s.hi
+        var marks = b.marks
+        for (f in Fmt.ALL) marks = Marks.subtract(marks, from, to, f)
+        return doc.copy(blocks = withBlock(doc, b.id, b.copy(marks = Marks.normalize(marks, b.text.length))), pending = 0)
+    }
+
+    /** Replaces the selection with [text] (date/time, pasted snippets ...). */
+    fun insertText(doc: Doc, text: String, markdown: Boolean = false): Doc {
+        val b = doc.current ?: return doc
+        val s = doc.sel
+        val nt = b.text.substring(0, s.lo) + text + b.text.substring(s.hi)
+        return applyEdit(doc, b.id, nt, s.lo + text.length, markdown)
+    }
+
+    // ── blocks ──
+    /** Inserts [blk] after the current block (or in place of an empty paragraph) and puts the caret in a paragraph below it. */
+    fun insertBlock(doc: Doc, blk: Block): Doc {
+        val i = doc.indexOf(doc.sel.id)
+        val cur = doc.blocks.getOrNull(i)
+        val blocks = doc.blocks.toMutableList()
+        val at = if (cur is TextBlock && cur.text.isEmpty() && cur.kind == Kind.Paragraph) { blocks[i] = blk; i } else { blocks.add(i + 1, blk); i + 1 }
+        val next = blocks.getOrNull(at + 1)
+        val target: TextBlock = if (next is TextBlock) next else TextBlock().also { blocks.add(at + 1, it) }
+        return Doc(blocks, Sel(target.id, 0, 0), null)
+    }
+
+    fun deleteBlock(doc: Doc, id: Long): Doc {
+        val i = doc.indexOf(id)
+        if (i < 0) return doc
+        val blocks = doc.blocks.toMutableList()
+        blocks.removeAt(i)
+        if (blocks.none { it is TextBlock }) blocks.add(TextBlock())
+        val near = blocks.getOrNull(minOf(i, blocks.size - 1)).let { if (it is TextBlock) it else blocks.last { b -> b is TextBlock } }
+        val len = (near as TextBlock).text.length
+        return Doc(blocks, Sel(near.id, len, len), null)
+    }
+
+    fun replaceBlock(doc: Doc, id: Long, nb: Block): Doc = doc.copy(blocks = withBlock(doc, id, nb))
+
+    // ── read-only helpers ──
+    /** Number shown for each numbered list item. */
+    fun numbering(blocks: List<Block>): Map<Long, Int> {
+        val out = HashMap<Long, Int>()
+        val counters = IntArray(8)
+        for (b in blocks) {
+            if (b is TextBlock && b.kind == Kind.Numbered) {
+                val lvl = b.indent.coerceIn(0, 7)
+                counters[lvl]++
+                for (k in lvl + 1 until 8) counters[k] = 0
+                out[b.id] = counters[lvl]
+            } else if (b is TextBlock && b.kind.isList) {
+                val lvl = b.indent.coerceIn(0, 7)
+                for (k in lvl until 8) counters[k] = 0
+            } else {
+                counters.fill(0)
+            }
+        }
+        return out
+    }
+
+    fun plainText(doc: Doc): String = doc.blocks.joinToString("\n") { if (it is TextBlock) it.text else "" }.trim()
+}
