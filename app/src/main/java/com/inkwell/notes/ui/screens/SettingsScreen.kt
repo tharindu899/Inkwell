@@ -73,6 +73,16 @@ import com.inkwell.notes.ui.theme.InkDanger
 import com.inkwell.notes.util.formatRelative
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import com.inkwell.notes.data.ApkInstaller
+import com.inkwell.notes.ui.components.InkButton
+import com.inkwell.notes.ui.components.InkButtonStyle
+import com.inkwell.notes.ui.components.InkDialog
 
 private class ConfirmSpec(
     val title: String,
@@ -288,14 +298,77 @@ fun SettingsScreen(
 @Composable
 private fun UpdateDialog(store: InkStore, appVersion: String, open: (String) -> Unit) {
     val info = store.updateInfo ?: return
-    ConfirmDialog(
-        title = "Update available",
-        text = "Inkwell v${info.version} is ready. You have v$appVersion.",
-        confirmLabel = "Download",
-        danger = false,
-        onConfirm = { store.updateInfo = null; open(info.url) },
-        onDismiss = { store.updateInfo = null },
-    )
+    val c = Ink.colors
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember(info) { mutableStateOf<Float?>(null) } // null = not downloading
+    var job by remember(info) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var needPermission by remember(info) { mutableStateOf(false) }
+    var error by remember(info) { mutableStateOf<String?>(null) }
+    val downloading = progress != null
+    val isApk = info.url.endsWith(".apk", ignoreCase = true)
+    val shown by animateFloatAsState(progress ?: 0f, label = "updateProgress")
+
+    fun close() { job?.cancel(); store.updateInfo = null }
+
+    fun start() {
+        error = null
+        if (!isApk) { store.updateInfo = null; open(info.url); return }
+        if (!ApkInstaller.canInstall(ctx)) {
+            needPermission = true
+            ApkInstaller.openInstallPermissionSettings(ctx)
+            return
+        }
+        needPermission = false
+        progress = 0f
+        job = scope.launch {
+            try {
+                val file = ApkInstaller.download(ctx, info.url, "Inkwell-v${info.version}.apk") { progress = it }
+                progress = null
+                store.updateInfo = null
+                ApkInstaller.install(ctx, file)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                progress = null
+                error = "Download failed. Check your connection and try again."
+            }
+        }
+    }
+
+    InkDialog(::close) {
+        Text(
+            if (downloading) "Downloading update…" else "Update available",
+            color = c.text, style = MaterialTheme.typography.headlineSmall,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when {
+                downloading -> "Inkwell v${info.version} · ${(shown * 100).toInt()}%"
+                needPermission -> "Allow Inkwell to install apps in the settings screen that just opened, come back here and tap Install."
+                error != null -> error!!
+                else -> "Inkwell v${info.version} is ready. You have v$appVersion."
+            },
+            color = if (error != null && !downloading) InkDanger else c.subText,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (downloading) {
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(c.border)) {
+                Box(Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(c.accent))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InkButton(if (downloading) "Cancel" else "Later", ::close, Modifier.weight(1f), InkButtonStyle.Ghost)
+            if (!downloading) {
+                InkButton(
+                    if (isApk) (if (error != null) "Retry" else "Install") else "Download",
+                    ::start, Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
 
 @Composable
