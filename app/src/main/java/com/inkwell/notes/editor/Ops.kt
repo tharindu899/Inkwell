@@ -154,9 +154,34 @@ object Ops {
 
     private val DIVIDER_RE = Regex("(-{3,}|\\*{3,}|_{3,})")
 
-    /** Converts every complete inline marker pair in the block (markers inside `code` are left alone). */
-    private fun inlineAll(b: TextBlock): TextBlock {
+    private val LINK_RE = Regex("\\[([^\\[\\]\\n]+)\\]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)")
+    private val CODE_SPAN = Regex("`[^`\\n]+`")
+
+    /** [label](url) -> label with a link mark (not inside `code`). */
+    private fun linksAll(b: TextBlock): TextBlock {
         var cur = b
+        while (true) {
+            val t = cur.text
+            if (t.indexOf("](") < 0) break
+            val code = CODE_SPAN.findAll(t).map { it.range }.toList()
+            val m = LINK_RE.findAll(t).firstOrNull { r -> code.none { it.first <= r.range.last && it.last >= r.range.first } } ?: break
+            val open = m.range.first
+            val close = m.range.last + 1
+            val label = m.groupValues[1]
+            val url = m.groupValues[2]
+            val tailAt = open + 1 + label.length
+            var marks = Marks.mapEdit(cur.marks, tailAt, close - tailAt, 0)
+            marks = Marks.mapEdit(marks, open, 1, 0)
+            val newText = t.substring(0, open) + label + t.substring(close)
+            marks = Marks.setFmt(marks, open, open + label.length, Fmt.LINK, true, url, newText.length)
+            cur = cur.copy(text = newText, marks = marks)
+        }
+        return cur
+    }
+
+    /** Converts every complete inline marker pair in the block (markers inside `code` are left alone). */
+    internal fun inlineAll(b: TextBlock): TextBlock {
+        var cur = linksAll(b)
         for ((re, n, fmt) in INLINE_RE) {
             while (true) {
                 val t = cur.text
@@ -222,6 +247,7 @@ object Ops {
 
     private fun multiLine(doc: Doc, b: TextBlock, newText: String, c: Int, markdown: Boolean): Doc {
         val (p, d, ins) = diff(b.text, newText, c)
+        if (markdown && ins.length > 2 && ins.isNotBlank()) return pasteMarkdown(doc, b, p, d, ins)
         val parts = ins.split('\n')
         val first = b.text.substring(0, p) + parts[0] + b.text.substring(p + d)
         var cur = applyEdit(doc, b.id, first, p + parts[0].length, markdown)
@@ -241,6 +267,33 @@ object Ops {
             cur = dividerLines(cur, ids)
         }
         return cur
+    }
+
+    /** Pasted multi-line text with Markdown on: parsed as a whole document (tables, fences, lists, links ...). */
+    private fun pasteMarkdown(doc: Doc, b: TextBlock, p: Int, d: Int, ins: String): Doc {
+        val parsed = MdImport.parse(ins, keepBlank = false).blocks
+        if (parsed.isEmpty()) return doc
+        val left = b.text.substring(0, p)
+        val right = b.text.substring(p + d)
+        val head = if (left.isNotEmpty()) b.copy(text = left, marks = Marks.slice(b.marks, 0, p)) else null
+        val tail = if (right.isNotEmpty()) TextBlock(kind = Kind.Paragraph, text = right, marks = Marks.slice(b.marks, p + d, b.text.length)) else null
+        val blocks = ArrayList<Block>()
+        val i = doc.indexOf(b.id)
+        blocks.addAll(doc.blocks.subList(0, i))
+        head?.let { blocks.add(it) }
+        blocks.addAll(parsed)
+        val lastParsed = parsed.last()
+        val sel: Sel
+        if (lastParsed is TextBlock) {
+            sel = Sel(lastParsed.id, lastParsed.text.length, lastParsed.text.length)
+            tail?.let { blocks.add(it) }
+        } else {
+            val target = tail ?: TextBlock()
+            blocks.add(target)
+            sel = Sel(target.id, 0, 0)
+        }
+        blocks.addAll(doc.blocks.subList(i + 1, doc.blocks.size))
+        return Doc(blocks, sel, null)
     }
 
     private fun editCode(doc: Doc, b: TextBlock, newText: String, c: Int): Doc {
@@ -467,12 +520,49 @@ object Ops {
     /** Number shown for each numbered list item. */
     // ── whole-document operations (used by "select all" and the MD switch) ──
 
-    /** Converts Markdown that is already written in the note (paragraph lines) into real formatting. */
-    fun markdownAll(doc: Doc): Doc {
-        var cur = fencesToCode(doc)
-        val ids = cur.blocks.filterIsInstance<TextBlock>().filter { it.kind == Kind.Paragraph }.map { it.id }
-        for (id in ids) cur = convertBlockMd(cur, id)
-        return dividerLines(cur, ids)
+    private fun sameContent(a: Block, b: Block): Boolean = when {
+        a is TextBlock && b is TextBlock -> a.copy(id = 0) == b.copy(id = 0)
+        a is DividerBlock && b is DividerBlock -> true
+        a is ImageBlock && b is ImageBlock -> a.copy(id = 0) == b.copy(id = 0)
+        a is TableBlock && b is TableBlock -> a.copy(id = 0) == b.copy(id = 0)
+        a is RawBlock && b is RawBlock -> a.copy(id = 0) == b.copy(id = 0)
+        else -> false
+    }
+
+    /**
+     * Converts Markdown that is already written in the note into real blocks: headings, lists, checkboxes, quotes,
+     * code fences, tables, dividers, links, images and inline formatting. [html] also cleans README HTML (<div>, <br> ...).
+     */
+    fun markdownAll(doc: Doc, html: Boolean = true): Doc {
+        val out = ArrayList<Block>()
+        val run = ArrayList<TextBlock>()
+        var newSel: Sel? = null
+        fun flush() {
+            if (run.isEmpty()) return
+            val parsed = MdImport.parse(run.joinToString("\n") { it.text }, keepBlank = true, html = html)
+            val k = run.indexOfFirst { it.id == doc.sel.id }
+            if (k >= 0) {
+                var pick = -1
+                for (j in parsed.lines.indices) if (parsed.lines[j] <= k) pick = j
+                val t = parsed.blocks.getOrNull(pick) as? TextBlock
+                if (t != null) newSel = Sel(t.id, t.text.length, t.text.length)
+            }
+            out.addAll(parsed.blocks)
+            run.clear()
+        }
+        for (b in doc.blocks) {
+            if (b is TextBlock && b.kind == Kind.Paragraph && b.marks.isEmpty() && b.align == Align.Left) {
+                run.add(b)
+            } else {
+                flush()
+                out.add(if (b is TextBlock && b.kind == Kind.Paragraph) mdLine(b).first else b)
+            }
+        }
+        flush()
+        if (out.size == doc.blocks.size && out.indices.all { sameContent(out[it], doc.blocks[it]) }) return doc
+        if (out.isEmpty() || out.last() !is TextBlock) out.add(TextBlock())
+        val sel = newSel ?: if (out.any { it.id == doc.sel.id }) doc.sel else Sel(out.first { it is TextBlock }.id, 0, 0)
+        return Doc(out, sel, null)
     }
 
     private fun editable(doc: Doc) = doc.blocks.filterIsInstance<TextBlock>().filter { it.kind != Kind.Code }
@@ -585,37 +675,6 @@ object Ops {
     }
 
     private const val MD_FMT = Fmt.BOLD or Fmt.ITALIC or Fmt.STRIKE or Fmt.MARK or Fmt.CODE or Fmt.LINK
-
-    /** Joins ``` fence paragraphs (written by [toSource]) back into one code block. */
-    private fun fencesToCode(doc: Doc): Doc {
-        val fence = Regex("^`{3}([A-Za-z0-9_+#-]*)$")
-        val src = doc.blocks
-        val out = ArrayList<Block>()
-        var i = 0
-        while (i < src.size) {
-            val b = src[i]
-            val m = if (b is TextBlock && b.kind == Kind.Paragraph) fence.matchEntire(b.text.trim()) else null
-            if (m != null) {
-                var j = i + 1
-                while (j < src.size && !((src[j] as? TextBlock)?.let { it.kind == Kind.Paragraph && it.text.trim() == "```" } == true)) {
-                    if (src[j] !is TextBlock) { j = src.size; break }
-                    j++
-                }
-                if (j < src.size) {
-                    val body = src.subList(i + 1, j).joinToString("\n") { (it as TextBlock).text }
-                    out.add(TextBlock(b.id, Kind.Code, body, emptyList(), lang = m.groupValues[1]))
-                    i = j + 1
-                    continue
-                }
-            }
-            out.add(b)
-            i++
-        }
-        if (out.size == src.size) return doc
-        val sel = if (out.any { it.id == doc.sel.id }) doc.sel else Sel(out.first { it is TextBlock }.id, 0, 0)
-        val len = (out.first { it.id == sel.id } as? TextBlock)?.text?.length ?: 0
-        return Doc(out, Sel(sel.id, minOf(sel.start, len), minOf(sel.end, len)), null)
-    }
 
     private fun tableToMarkdown(t: TableBlock): String {
         if (t.rows.isEmpty()) return ""

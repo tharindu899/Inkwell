@@ -17,7 +17,7 @@ import com.inkwell.notes.editor.Ops
 @Stable
 class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
     // The note is shown as formatted Markdown when the MD switch is on, and as plain text (symbols visible) when it is off.
-    var doc by mutableStateOf(if (markdownOn()) Ops.markdownAll(initial) else Ops.toSource(initial))
+    var doc by mutableStateOf(if (markdownOn()) Ops.markdownAll(initial, html = false) else Ops.toSource(initial))
         private set
 
     /** Increases on every content change (not on caret moves). The screen saves when it changes. */
