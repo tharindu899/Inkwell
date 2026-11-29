@@ -59,7 +59,7 @@ fun BlockFrame(onDelete: () -> Unit, modifier: Modifier = Modifier, selected: Bo
     var armed by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth().pressScale { armed = !armed }) {
         content()
-        if (selected) Box(Modifier.matchParentSize().clip(RoundedCornerShape(6.dp)).background(c.accent.copy(alpha = 0.28f)))
+        if (selected) Box(Modifier.matchParentSize().background(c.accent.copy(alpha = 0.28f)))
         AnimatedVisibility(
             visible = armed,
             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),

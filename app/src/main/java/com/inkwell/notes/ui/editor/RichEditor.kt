@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.inkwell.notes.editor.Align
@@ -224,8 +225,14 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
     }
 
     val isCode = b.kind == Kind.Code
+    // Centre the checkbox on the first text line (it used to sit a little too high).
+    val checkTop = with(LocalDensity.current) {
+        val lh = if (st.body.lineHeight.isSpecified) st.body.lineHeight.toDp() else (st.body.fontSize.value * 1.5f).sp.toDp()
+        ((lh - 22.dp) / 2).coerceAtLeast(0.dp)
+    }
     val rowModifier = Modifier
         .fillMaxWidth()
+        .then(if (ctrl.allSelected) Modifier.background(c.accent.copy(alpha = 0.28f)) else Modifier)
         .padding(start = (if (b.kind.isList) b.indent * 22 else 0).dp, top = rowTopPadding(b.kind), bottom = rowBottomPadding(b.kind))
 
     Row(rowModifier.then(if (b.kind == Kind.Quote) Modifier.height(IntrinsicSize.Min) else Modifier)) {
@@ -236,7 +243,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
             )
             Kind.Numbered -> Text("${number ?: 1}.", color = c.subText, style = st.body, modifier = Modifier.width(30.dp))
             Kind.Check -> {
-                CheckBox(b.checked) { ctrl.toggleCheck(b.id) }
+                CheckBox(b.checked, checkTop) { ctrl.toggleCheck(b.id) }
                 Box(Modifier.width(10.dp))
             }
             Kind.Quote -> {
@@ -252,7 +259,6 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                     .border(1.dp, c.border, RoundedCornerShape(14.dp)).padding(12.dp)
                 else Modifier,
             )
-            .then(if (ctrl.allSelected) Modifier.background(c.accent.copy(alpha = 0.28f), RoundedCornerShape(6.dp)) else Modifier)
         Box(fieldModifier) {
             BasicTextField(
                 value = tfv,
@@ -323,13 +329,13 @@ private fun textStyleFor(b: TextBlock, body: TextStyle, text: Color, sub: Color)
 }
 
 @Composable
-private fun CheckBox(checked: Boolean, onToggle: () -> Unit) {
+private fun CheckBox(checked: Boolean, top: androidx.compose.ui.unit.Dp, onToggle: () -> Unit) {
     val c = Ink.colors
     val fill by animateColorAsState(if (checked) c.accent else Color.Transparent, tween(180), label = "checkFill")
     val line by animateColorAsState(if (checked) c.accent else c.subText, tween(180), label = "checkLine")
     val shape = RoundedCornerShape(7.dp)
     Box(
-        Modifier.padding(top = 2.dp).size(22.dp).pressScale(onToggle).clip(shape).background(fill).border(2.dp, line, shape),
+        Modifier.padding(top = top).size(22.dp).pressScale(onToggle).clip(shape).background(fill).border(2.dp, line, shape),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedVisibility(

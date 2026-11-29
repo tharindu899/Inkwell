@@ -2,7 +2,7 @@ package com.inkwell.notes.editor
 
 /** All editing operations. Pure functions: Doc in, Doc out (easy to test, easy to undo). */
 object Ops {
-    private val MD_START = Regex("^(#{1,3}|[-*+]|\\d{1,3}\\.|\\[[ xX]?\\]|>)\\s")
+    private val MD_START = Regex("^(#{1,3}|[-*+]\\s\\[[ xX]?\\]|[-*+]|\\d{1,3}\\.|\\[[ xX]?\\]|>)\\s")
 
     fun load(html: String): Doc = Doc.of(HtmlImport.parse(html))
     fun save(doc: Doc): String = HtmlExport.toHtml(doc.blocks)
@@ -82,15 +82,9 @@ object Ops {
             val m = MD_START.find(newText)
             val marker = m?.groupValues?.get(1)
             if (marker != null && p == marker.length) {
-                val kind = when {
-                    marker.startsWith("#") -> when (marker.length) { 1 -> Kind.H1; 2 -> Kind.H2; else -> Kind.H3 }
-                    marker == ">" -> Kind.Quote
-                    marker.startsWith("[") -> Kind.Check
-                    marker[0].isDigit() -> Kind.Numbered
-                    else -> Kind.Bullet
-                }
+                val kind = kindForMarker(marker)
                 val rest = newText.substring(p + 1)
-                nb = nb.copy(kind = kind, text = rest, marks = Marks.slice(marks, p + 1, newText.length))
+                nb = nb.copy(kind = kind, text = rest, checked = marker.any { it == 'x' || it == 'X' }, marks = Marks.slice(marks, p + 1, newText.length))
                 sel = Sel(b.id, 0, 0)
             }
         } else if (markdown && b.kind != Kind.Code && d == 0 && ins.length == 1 && c == p + 1 && ins[0] in "*_~`=") {
@@ -144,7 +138,7 @@ object Ops {
     private fun kindForMarker(marker: String): Kind = when {
         marker.startsWith("#") -> when (marker.length) { 1 -> Kind.H1; 2 -> Kind.H2; else -> Kind.H3 }
         marker == ">" -> Kind.Quote
-        marker.startsWith("[") -> Kind.Check
+        marker.contains('[') -> Kind.Check
         marker[0].isDigit() -> Kind.Numbered
         else -> Kind.Bullet
     }
@@ -194,7 +188,7 @@ object Ops {
             nb = b.copy(
                 kind = kind,
                 indent = if (kind.isList) (lead / 2).coerceIn(0, 6) else 0,
-                checked = marker.startsWith("[") && marker.any { it == 'x' || it == 'X' },
+                checked = marker.contains('[') && marker.any { it == 'x' || it == 'X' },
                 text = b.text.substring(cut),
                 marks = Marks.slice(b.marks, cut, b.text.length),
             )
