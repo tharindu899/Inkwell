@@ -475,8 +475,8 @@ object Ops {
 
     /** Converts Markdown that is already written in the note (paragraph lines) into real formatting. */
     fun markdownAll(doc: Doc): Doc {
-        var cur = doc
-        val ids = doc.blocks.filterIsInstance<TextBlock>().filter { it.kind == Kind.Paragraph }.map { it.id }
+        var cur = fencesToCode(doc)
+        val ids = cur.blocks.filterIsInstance<TextBlock>().filter { it.kind == Kind.Paragraph }.map { it.id }
         for (id in ids) cur = convertBlockMd(cur, id)
         return dividerLines(cur, ids)
     }
@@ -533,23 +533,7 @@ object Ops {
         val out = ArrayList<String>()
         for (b in doc.blocks) {
             when (b) {
-                is TextBlock -> {
-                    val body = inlineToMarkdown(b)
-                    val pad = "  ".repeat(if (b.kind.isList) b.indent.coerceIn(0, 7) else 0)
-                    out.add(
-                        when (b.kind) {
-                            Kind.Paragraph -> body
-                            Kind.H1 -> "# $body"
-                            Kind.H2 -> "## $body"
-                            Kind.H3 -> "### $body"
-                            Kind.Bullet -> "$pad- $body"
-                            Kind.Numbered -> "$pad${numbers[b.id] ?: 1}. $body"
-                            Kind.Check -> "$pad- [${if (b.checked) "x" else " "}] $body"
-                            Kind.Quote -> "> $body"
-                            Kind.Code -> "```${b.lang}\n${b.text}\n```"
-                        },
-                    )
-                }
+                is TextBlock -> out.add(blockSource(b, numbers))
                 is DividerBlock -> out.add("---")
                 is ImageBlock -> out.add(if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})")
                 is TableBlock -> out.add(tableToMarkdown(b))
@@ -557,6 +541,86 @@ object Ops {
             }
         }
         return out.joinToString("\n").trimEnd('\n', ' ')
+    }
+
+    /** One text block written as its Markdown source line(s). */
+    private fun blockSource(b: TextBlock, numbers: Map<Long, Int>): String {
+        val body = inlineToMarkdown(b)
+        val pad = "  ".repeat(if (b.kind.isList) b.indent.coerceIn(0, 7) else 0)
+        return when (b.kind) {
+            Kind.Paragraph -> body
+            Kind.H1 -> "# $body"
+            Kind.H2 -> "## $body"
+            Kind.H3 -> "### $body"
+            Kind.Bullet -> "$pad- $body"
+            Kind.Numbered -> "$pad${numbers[b.id] ?: 1}. $body"
+            Kind.Check -> "$pad- [${if (b.checked) "x" else " "}] $body"
+            Kind.Quote -> "> $body"
+            Kind.Code -> "```${b.lang}\n${b.text}\n```"
+        }
+    }
+
+    /**
+     * Markdown switch OFF: shows the note as plain text. Every formatted block becomes an ordinary paragraph that
+     * contains its Markdown symbols (# - 1. > **bold** ...). Images and tables stay as they are.
+     */
+    fun toSource(doc: Doc): Doc {
+        val numbers = numbering(doc.blocks)
+        val out = ArrayList<Block>()
+        var sel = doc.sel
+        for (b in doc.blocks) {
+            when {
+                b is TextBlock && b.kind == Kind.Paragraph && b.marks.none { it.fmt and MD_FMT != 0 } -> out.add(b.copy(marks = emptyList()))
+                b is TextBlock -> {
+                    val lines = blockSource(b, numbers).split('\n')
+                    var first = true
+                    for (ln in lines) {
+                        val p = TextBlock(if (first) b.id else Ids.next(), Kind.Paragraph, ln, emptyList(), 0, false, b.align)
+                        out.add(p)
+                        first = false
+                    }
+                }
+                b is DividerBlock -> out.add(TextBlock(b.id, Kind.Paragraph, "---"))
+                else -> out.add(b)
+            }
+        }
+        if (out.none { it is TextBlock }) out.add(TextBlock())
+        if (out.none { it.id == sel.id }) sel = Sel((out.first { it is TextBlock }).id, 0, 0)
+        val len = (out.first { it.id == sel.id } as? TextBlock)?.text?.length ?: 0
+        return Doc(out, Sel(sel.id, minOf(sel.start, len), minOf(sel.end, len)), null)
+    }
+
+    private const val MD_FMT = Fmt.BOLD or Fmt.ITALIC or Fmt.STRIKE or Fmt.MARK or Fmt.CODE or Fmt.LINK
+
+    /** Joins ``` fence paragraphs (written by [toSource]) back into one code block. */
+    private fun fencesToCode(doc: Doc): Doc {
+        val fence = Regex("^`{3}([A-Za-z0-9_+#-]*)$")
+        val src = doc.blocks
+        val out = ArrayList<Block>()
+        var i = 0
+        while (i < src.size) {
+            val b = src[i]
+            val m = if (b is TextBlock && b.kind == Kind.Paragraph) fence.matchEntire(b.text.trim()) else null
+            if (m != null) {
+                var j = i + 1
+                while (j < src.size && !((src[j] as? TextBlock)?.let { it.kind == Kind.Paragraph && it.text.trim() == "```" } == true)) {
+                    if (src[j] !is TextBlock) { j = src.size; break }
+                    j++
+                }
+                if (j < src.size) {
+                    val body = src.subList(i + 1, j).joinToString("\n") { (it as TextBlock).text }
+                    out.add(TextBlock(b.id, Kind.Code, body, emptyList(), lang = m.groupValues[1]))
+                    i = j + 1
+                    continue
+                }
+            }
+            out.add(b)
+            i++
+        }
+        if (out.size == src.size) return doc
+        val sel = if (out.any { it.id == doc.sel.id }) doc.sel else Sel(out.first { it is TextBlock }.id, 0, 0)
+        val len = (out.first { it.id == sel.id } as? TextBlock)?.text?.length ?: 0
+        return Doc(out, Sel(sel.id, minOf(sel.start, len), minOf(sel.end, len)), null)
     }
 
     private fun tableToMarkdown(t: TableBlock): String {

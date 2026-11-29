@@ -265,7 +265,8 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
                 val converted = ctrl.applyMarkdownToAll()
                 store.toast.show(if (converted) "Markdown ON — note converted" else "Markdown ON")
             } else {
-                store.toast.show("Markdown OFF — shortcuts disabled")
+                ctrl.showAsPlainText()
+                store.toast.show("Markdown OFF — plain text")
             }
         })
     }
