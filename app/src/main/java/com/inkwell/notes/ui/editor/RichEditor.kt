@@ -252,6 +252,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                     .border(1.dp, c.border, RoundedCornerShape(14.dp)).padding(12.dp)
                 else Modifier,
             )
+            .then(if (ctrl.allSelected) Modifier.background(c.accent.copy(alpha = 0.28f), RoundedCornerShape(6.dp)) else Modifier)
         Box(fieldModifier) {
             BasicTextField(
                 value = tfv,

@@ -66,6 +66,7 @@ import com.inkwell.notes.ui.components.pressScale
 import com.inkwell.notes.ui.editor.EditorController
 import com.inkwell.notes.ui.editor.EditorStyle
 import com.inkwell.notes.ui.editor.EditorToolbar
+import com.inkwell.notes.ui.editor.ProvideEditorTextToolbar
 import com.inkwell.notes.ui.editor.editorBlocks
 import com.inkwell.notes.ui.theme.BodyFont
 import com.inkwell.notes.ui.theme.DisplayFont
@@ -164,6 +165,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     val notebook = store.notebook(note.notebookId)
     val words = remember(ctrl.version) { countWords(ctrl.toHtml()) }
 
+    ProvideEditorTextToolbar(ctrl) {
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
@@ -256,7 +258,17 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
         )
-        EditorToolbar(ctrl, store.markdownMode, onToggleMarkdown = { store.setPref("markdownMode", !store.markdownMode) })
+        EditorToolbar(ctrl, store.markdownMode, onToggleMarkdown = {
+            val on = !store.markdownMode
+            store.setPref("markdownMode", on)
+            if (on) {
+                val converted = ctrl.applyMarkdownToAll()
+                store.toast.show(if (converted) "Markdown ON — note converted" else "Markdown ON")
+            } else {
+                store.toast.show("Markdown OFF — shortcuts disabled")
+            }
+        })
+    }
     }
 
     if (notebookSheet) {

@@ -27,6 +27,10 @@ class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
     var pendingFocus by mutableStateOf<Long?>(null)
         private set
 
+    /** True after "select all": every block counts as selected (highlighted); tools, typing, paste and delete act on the whole note. */
+    var allSelected by mutableStateOf(false)
+        private set
+
     private var historyTick by mutableStateOf(0)
     private val undoStack = ArrayDeque<Doc>()
     private val redoStack = ArrayDeque<Doc>()
@@ -57,6 +61,15 @@ class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
 
     // ── from the text fields ──
     fun onTextChange(id: Long, text: String, caret: Int) {
+        if (allSelected) {
+            // Anything typed / pasted / deleted replaces the whole selection.
+            val old = doc.text(id)?.text.orEmpty()
+            allSelected = false
+            val next = Ops.replaceAllWith(doc, insertedText(old, text), markdownOn())
+            commit(next)
+            pendingFocus = next.sel.id
+            return
+        }
         val before = doc
         val next = Ops.applyEdit(before, id, text, caret, markdownOn())
         val structural = next.sel.id != id || next.blocks.size != before.blocks.size || next.text(id)?.text != text
@@ -65,10 +78,44 @@ class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
     }
 
     fun onSelection(id: Long, start: Int, end: Int) {
+        val s = doc.sel
+        // Moving the caret / tapping elsewhere ends "select all".
+        if (allSelected && (s.id != id || s.start != start || s.end != end)) allSelected = false
         doc = Ops.setSelection(doc, id, start, end)
     }
 
+    private fun insertedText(old: String, new: String): String {
+        var p = 0
+        val maxP = minOf(old.length, new.length)
+        while (p < maxP && old[p] == new[p]) p++
+        var s = 0
+        while (s < old.length - p && s < new.length - p && old[old.length - 1 - s] == new[new.length - 1 - s]) s++
+        return new.substring(p, new.length - s)
+    }
+
+    // ── select all ──
+    fun selectAll() { allSelected = true }
+    fun toggleSelectAll() { allSelected = !allSelected }
+    fun plainText(): String = Ops.plainText(doc)
+
+    /** Cut / Delete while everything is selected. */
+    fun deleteAll() {
+        allSelected = false
+        commit(Ops.replaceAllWith(doc, "", false))
+        pendingFocus = doc.sel.id
+    }
+
+    /** Turning Markdown on: converts Markdown already written in the note. Returns true when something changed. */
+    fun applyMarkdownToAll(): Boolean {
+        val next = Ops.markdownAll(doc)
+        if (next.blocks == doc.blocks) return false
+        commit(next)
+        pendingFocus = doc.sel.id
+        return true
+    }
+
     fun backspaceAtStart(id: Long) {
+        if (allSelected) { deleteAll(); return }
         commit(Ops.backspaceAtStart(doc, id))
         pendingFocus = doc.sel.id
     }
@@ -76,11 +123,11 @@ class EditorController(initial: Doc, private val markdownOn: () -> Boolean) {
     fun toggleCheck(id: Long) = commit(Ops.toggleCheck(doc, id))
 
     // ── toolbar ──
-    fun toggleFmt(bit: Int) = commit(Ops.toggleFmt(doc, bit))
-    fun toggleKind(kind: Kind) = commit(Ops.toggleKind(doc, kind))
-    fun setAlign(a: Align) = commit(Ops.setAlign(doc, a))
+    fun toggleFmt(bit: Int) = commit(if (allSelected) Ops.toggleFmtAll(doc, bit) else Ops.toggleFmt(doc, bit))
+    fun toggleKind(kind: Kind) = commit(if (allSelected) Ops.toggleKindAll(doc, kind) else Ops.toggleKind(doc, kind))
+    fun setAlign(a: Align) = commit(if (allSelected) Ops.setAlignAll(doc, a) else Ops.setAlign(doc, a))
     fun indent(delta: Int) = commit(Ops.indent(doc, delta))
-    fun clearFormat() = commit(Ops.clearFormat(doc))
+    fun clearFormat() = commit(if (allSelected) Ops.clearFormatAll(doc) else Ops.clearFormat(doc))
     fun setLink(url: String) = commit(Ops.setLink(doc, url))
     fun insertText(text: String) {
         commit(Ops.insertText(doc, text))

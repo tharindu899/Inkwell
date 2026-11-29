@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignLeft
@@ -57,6 +60,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.inkwell.notes.editor.Align
@@ -89,6 +94,7 @@ fun EditorToolbar(
     val kind = cur?.kind
     val inCode = kind == Kind.Code
     var linkDialog by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     // Floating dock: a rounded pill with a soft shadow that hovers above the keyboard / nav bar,
     // matching the bottom navigation pill used on the other screens.
@@ -111,6 +117,15 @@ fun EditorToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            Tool(Icons.Rounded.SelectAll, "Select all", active = ctrl.allSelected) { ctrl.toggleSelectAll() }
+            if (ctrl.allSelected) {
+                Tool(Icons.Rounded.ContentCopy, "Copy all") { clipboard.setText(AnnotatedString(ctrl.plainText())) }
+                Tool(Icons.Rounded.ContentCut, "Cut all") {
+                    clipboard.setText(AnnotatedString(ctrl.plainText()))
+                    ctrl.deleteAll()
+                }
+            }
+            Sep()
             Tool(Icons.Rounded.Undo, "Undo", enabled = ctrl.canUndo) { ctrl.undo() }
             Tool(Icons.Rounded.Redo, "Redo", enabled = ctrl.canRedo) { ctrl.redo() }
             Sep()

@@ -185,12 +185,15 @@ object Ops {
         if (b.kind == Kind.Code) return b to 0
         var nb = b
         var removed = 0
-        val m = MD_START.find(b.text)
+        val lead = b.text.takeWhile { it == ' ' }.length
+        val m = if (lead <= 12) MD_START.find(b.text.substring(lead)) else null
         if (m != null) {
             val marker = m.groupValues[1]
-            val cut = m.value.length
+            val cut = lead + m.value.length
+            val kind = kindForMarker(marker)
             nb = b.copy(
-                kind = kindForMarker(marker),
+                kind = kind,
+                indent = if (kind.isList) (lead / 2).coerceIn(0, 6) else 0,
                 checked = marker.startsWith("[") && marker.any { it == 'x' || it == 'X' },
                 text = b.text.substring(cut),
                 marks = Marks.slice(b.marks, cut, b.text.length),
@@ -467,6 +470,74 @@ object Ops {
 
     // ── read-only helpers ──
     /** Number shown for each numbered list item. */
+    // ── whole-document operations (used by "select all" and the MD switch) ──
+
+    /** Converts Markdown that is already written in the note (paragraph lines) into real formatting. */
+    fun markdownAll(doc: Doc): Doc {
+        var cur = doc
+        val ids = doc.blocks.filterIsInstance<TextBlock>().filter { it.kind == Kind.Paragraph }.map { it.id }
+        for (id in ids) cur = convertBlockMd(cur, id)
+        return dividerLines(cur, ids)
+    }
+
+    private fun editable(doc: Doc) = doc.blocks.filterIsInstance<TextBlock>().filter { it.kind != Kind.Code }
+
+    fun toggleFmtAll(doc: Doc, bit: Int): Doc {
+        val targets = editable(doc).filter { it.text.isNotEmpty() }
+        if (targets.isEmpty()) return doc
+        val on = !targets.all { Marks.coversAll(it.marks, 0, it.text.length, bit) }
+        val exclusive = when (bit) { Fmt.SUP -> Fmt.SUB; Fmt.SUB -> Fmt.SUP; else -> 0 }
+        val changed = targets.associate { b ->
+            val len = b.text.length
+            var marks = Marks.setFmt(b.marks, 0, len, bit, on, null, len)
+            if (on && exclusive != 0) marks = Marks.setFmt(marks, 0, len, exclusive, false, null, len)
+            b.id to b.copy(marks = marks)
+        }
+        return doc.copy(blocks = doc.blocks.map { changed[it.id] ?: it }, pending = null)
+    }
+
+    fun toggleKindAll(doc: Doc, kind: Kind): Doc {
+        if (kind == Kind.Code) return doc
+        val targets = editable(doc)
+        if (targets.isEmpty()) return doc
+        val target = if (targets.all { it.kind == kind }) Kind.Paragraph else kind
+        val changed = targets.associate { b ->
+            var nb = b.copy(kind = target)
+            nb = if (target.isList) nb.copy(checked = if (target == Kind.Check) b.checked else false) else nb.copy(indent = 0, checked = false)
+            b.id to nb
+        }
+        return doc.copy(blocks = doc.blocks.map { changed[it.id] ?: it }, pending = null)
+    }
+
+    fun setAlignAll(doc: Doc, align: Align): Doc {
+        val targets = editable(doc).filter { !it.kind.isList }
+        if (targets.isEmpty()) return doc
+        val to = if (targets.all { it.align == align }) Align.Left else align
+        val changed = targets.associate { it.id to it.copy(align = to) }
+        return doc.copy(blocks = doc.blocks.map { changed[it.id] ?: it })
+    }
+
+    fun clearFormatAll(doc: Doc): Doc {
+        val changed = editable(doc).associate { it.id to it.copy(marks = emptyList()) }
+        return doc.copy(blocks = doc.blocks.map { changed[it.id] ?: it }, pending = 0)
+    }
+
+    /** The note as plain text, one line per block (what Copy / Cut put on the clipboard after "select all"). */
+    fun plainText(doc: Doc): String = doc.blocks.joinToString("\n") {
+        when (it) {
+            is TextBlock -> it.text
+            is DividerBlock -> "---"
+            else -> ""
+        }
+    }
+
+    /** Replaces the whole note by [text] (typing / pasting / deleting while everything is selected). */
+    fun replaceAllWith(doc: Doc, text: String, markdown: Boolean): Doc {
+        val b = TextBlock()
+        val base = Doc(listOf(b), Sel(b.id, 0, 0), null)
+        return if (text.isEmpty()) base else applyEdit(base, b.id, text, text.length, markdown)
+    }
+
     fun numbering(blocks: List<Block>): Map<Long, Int> {
         val out = HashMap<Long, Int>()
         val counters = IntArray(8)
