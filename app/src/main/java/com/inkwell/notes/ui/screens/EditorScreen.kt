@@ -254,13 +254,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         EditorToolbar(ctrl, store.markdownMode, onToggleMarkdown = {
             val on = !store.markdownMode
             store.setPref("markdownMode", on)
-            if (on) {
-                val converted = ctrl.applyMarkdownToAll()
-                store.toast.show(if (converted) "Markdown ON — note converted" else "Markdown ON")
-            } else {
-                ctrl.showAsPlainText()
-                store.toast.show("Markdown OFF — plain text")
-            }
+            if (on) ctrl.applyMarkdownToAll() else ctrl.showAsPlainText()
         })
     }
     }

@@ -129,7 +129,7 @@ fun EditorToolbar(
             Tool(Icons.Rounded.Undo, "Undo", enabled = ctrl.canUndo) { ctrl.undo() }
             Tool(Icons.Rounded.Redo, "Redo", enabled = ctrl.canRedo) { ctrl.redo() }
             Sep()
-            MdSwitch(markdownOn) { onToggleMarkdown() }
+            TextTool("MD", "Markdown shortcuts", active = markdownOn) { onToggleMarkdown() }
             Sep()
             Tool(Icons.Rounded.FormatBold, "Bold", fmt and Fmt.BOLD != 0, !inCode) { ctrl.toggleFmt(Fmt.BOLD) }
             Tool(Icons.Rounded.FormatItalic, "Italic", fmt and Fmt.ITALIC != 0, !inCode) { ctrl.toggleFmt(Fmt.ITALIC) }
@@ -201,16 +201,6 @@ private fun Tool(icon: ImageVector, desc: String, active: Boolean = false, enabl
             .background(bg),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, tint = fg, modifier = Modifier.size(21.dp)) }
-}
-
-/** "MD" toggle without a badge: accent-coloured text when on, muted when off. */
-@Composable
-private fun MdSwitch(on: Boolean, onClick: () -> Unit) {
-    val c = Ink.colors
-    val fg by animateColorAsState(if (on) c.accent else c.subText, tween(160), label = "mdFg")
-    Box(Modifier.pressScale(onClick).size(40.dp), contentAlignment = Alignment.Center) {
-        Text("MD", color = fg, style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold))
-    }
 }
 
 @Composable
