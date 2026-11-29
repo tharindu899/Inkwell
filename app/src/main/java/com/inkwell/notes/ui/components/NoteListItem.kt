@@ -65,12 +65,7 @@ fun NoteListItem(note: Note, onClick: () -> Unit, modifier: Modifier = Modifier)
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             note.tags.take(2).forEach { tag ->
-                Text(
-                    "#$tag",
-                    color = p.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.clip(CircleShape).background(p.container).padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+                TagPill(tag, small = true)
             }
             Spacer(Modifier.weight(1f))
             Text(formatRelative(note.updatedAt), color = c.subText, style = MaterialTheme.typography.labelMedium)

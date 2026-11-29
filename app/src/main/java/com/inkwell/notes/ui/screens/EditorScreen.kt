@@ -60,6 +60,8 @@ import com.inkwell.notes.ui.components.InkButton
 import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.InkSheet
 import com.inkwell.notes.ui.components.InkTextField
+import com.inkwell.notes.ui.components.TagInput
+import com.inkwell.notes.ui.components.TagPill
 import com.inkwell.notes.ui.components.SheetItem
 import com.inkwell.notes.ui.components.notebookIcon
 import com.inkwell.notes.ui.components.pressScale
@@ -226,20 +228,11 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
                     if (note.tags.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             note.tags.forEach { tag ->
-                                val p = c.pastels[0]
-                                Row(
-                                    Modifier.pressScale { change { it.copy(tags = it.tags - tag) } }.clip(CircleShape)
-                                        .background(p.container).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text("#$tag", color = p.title, style = MaterialTheme.typography.labelLarge)
-                                    Icon(Icons.Rounded.Close, "Remove tag $tag", tint = p.body, modifier = Modifier.size(14.dp))
-                                }
+                                TagPill(tag, onRemove = { change { it.copy(tags = it.tags - tag) } })
                             }
                         }
                     }
-                    InkTextField(tagInput, { if (it.length <= 30) tagInput = it }, "Add a tag and press done", onDone = { addTag() })
+                    TagInput(tagInput, { if (it.length <= 30) tagInput = it }, onAdd = { addTag() })
                 }
             }
             editorBlocks(ctrl, EditorStyle(bodyStyle, store.spellcheck))

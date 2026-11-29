@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,7 +51,8 @@ import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.InkTopBar
 import com.inkwell.notes.ui.components.NoteListItem
 import com.inkwell.notes.ui.components.SectionHeader
-import com.inkwell.notes.ui.components.TagChip
+import com.inkwell.notes.ui.components.TagCard
+import com.inkwell.notes.ui.components.TagPill
 import com.inkwell.notes.ui.components.pressScale
 import com.inkwell.notes.ui.components.staggeredEntrance
 import com.inkwell.notes.ui.theme.Ink
@@ -86,15 +88,16 @@ fun TagsScreen(
                     if (tags.isEmpty()) {
                         HelpCard("No tags yet. Add tags while editing a note.", Modifier.staggeredEntrance(2))
                     } else {
-                        FlowRow(
-                            Modifier.fillMaxWidth().staggeredEntrance(2),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            tags.forEach { (name, count) ->
-                                TagChip(name, count, active = activeTag == name, onClick = {
-                                    activeTag = if (activeTag == name) null else name
-                                })
+                        Column(Modifier.fillMaxWidth().staggeredEntrance(2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            tags.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    pair.forEach { (name, count) ->
+                                        TagCard(name, count, active = activeTag == name, onClick = {
+                                            activeTag = if (activeTag == name) null else name
+                                        }, modifier = Modifier.weight(1f))
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -153,18 +156,8 @@ private fun HelpCard(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun ActiveTagLabel(tag: String, onRemove: () -> Unit) {
     val c = Ink.colors
-    Row(
-        Modifier.clip(CircleShape).background(c.accent).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(Icons.Rounded.Sell, null, tint = c.onAccent, modifier = Modifier.size(14.dp))
-        Text(tag, color = c.onAccent, style = MaterialTheme.typography.labelLarge)
-        Box(
-            Modifier.size(24.dp).clip(CircleShape).background(c.onAccent.copy(alpha = 0.15f)).pressScale(onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.Close, "Clear tag filter", tint = c.onAccent, modifier = Modifier.size(14.dp))
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Filtering by", color = c.subText, style = MaterialTheme.typography.labelLarge)
+        TagPill(tag, onRemove = onRemove)
     }
 }
