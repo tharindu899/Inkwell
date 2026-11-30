@@ -88,9 +88,9 @@ fun TagsScreen(
                     if (tags.isEmpty()) {
                         HelpCard("No tags yet. Add tags while editing a note.", Modifier.staggeredEntrance(2))
                     } else {
-                        Column(Modifier.fillMaxWidth().staggeredEntrance(2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth().staggeredEntrance(2), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             tags.chunked(2).forEach { pair ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { (name, count) ->
                                         TagCard(name, count, active = activeTag == name, onClick = {
                                             activeTag = if (activeTag == name) null else name

@@ -1,5 +1,9 @@
 package com.inkwell.notes.ui.screens
 
+import com.inkwell.notes.util.activityLevels
+import com.inkwell.notes.ui.components.ActivityGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,12 +86,8 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "top", span = full) { HomeTopBar(userName, onProfile, onSearch, onSettings) }
-            item(key = "stats", span = full) {
-                Row(Modifier.fillMaxWidth().staggeredEntrance(1), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard(notes.size, "Notes", Modifier.weight(1f))
-                    StatCard(notebookCount, "Books", Modifier.weight(1f))
-                    StatCard(words, "Words", Modifier.weight(1f))
-                }
+            item(key = "activity", span = full) {
+                ActivityCard(activityLevels(notes), Modifier.staggeredEntrance(1))
             }
             item(key = "sort", span = full) {
                 Row(Modifier.fillMaxWidth().staggeredEntrance(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,6 +124,22 @@ fun HomeScreen(
             onSearch = onSearch,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
         )
+    }
+}
+
+@Composable
+private fun ActivityCard(levels: List<Int>, modifier: Modifier = Modifier) {
+    val c = Ink.colors
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Activity", color = c.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("14 weeks", color = c.subText, style = MaterialTheme.typography.labelMedium)
+        }
+        ActivityGrid(levels)
     }
 }
 

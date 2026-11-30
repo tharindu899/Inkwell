@@ -1,5 +1,6 @@
 package com.inkwell.notes.ui.components
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -81,27 +82,20 @@ fun TagPill(name: String, modifier: Modifier = Modifier, small: Boolean = false,
     }
 }
 
-/** Tags page card: pastel tile with a "#" badge, the tag name and how many notes use it. */
+/** Tags page card: tall pastel tile with a big "#" (or a check when active), the tag name and its note count. */
 @Composable
 fun TagCard(name: String, count: Int, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Ink.colors
     val p = tagPastel(name)
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
     val ring by animateColorAsState(if (active) p.title else Color.Transparent, tween(200), label = "tagCardRing")
-    Row(
-        modifier.pressScale(onClick).clip(shape).background(p.container).border(2.dp, ring, shape).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Column(
+        modifier.height(96.dp).pressScale(onClick).clip(shape).background(p.container).border(2.dp, ring, shape).padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(p.title.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (active) Icon(Icons.Rounded.Check, null, tint = p.title, modifier = Modifier.size(20.dp))
-            else Text("#", color = p.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(name, color = p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (active) Icon(Icons.Rounded.Check, null, tint = p.title, modifier = Modifier.size(22.dp))
+        else Text("#", color = p.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        Column {
+            Text(name, color = p.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (count == 1) "1 note" else "$count notes", color = p.body, style = MaterialTheme.typography.labelMedium)
         }
     }
