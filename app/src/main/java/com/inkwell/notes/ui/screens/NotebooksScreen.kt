@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -81,6 +84,9 @@ fun NotebooksScreen(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    var query by remember { mutableStateOf("") }
+    val shown = remember(notebooks, query) { if (query.isBlank()) notebooks else notebooks.filter { it.name.contains(query.trim(), ignoreCase = true) } }
+
     var formOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Notebook?>(null) }
     var menuFor by remember { mutableStateOf<Notebook?>(null) }
@@ -101,41 +107,38 @@ fun NotebooksScreen(
     }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+        LazyColumn(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = top + 8.dp, bottom = bottom + 170.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
-                InkTopBar("Notebooks", Modifier.staggeredEntrance(0)) {
-                    InkIconButton(Icons.Rounded.Add, "New notebook", ::newNotebook)
-                }
-            }
-            item(key = "total", span = { GridItemSpan(maxLineSpan) }) {
-                TotalBar(totalCount, Modifier.staggeredEntrance(1))
-            }
-            item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().staggeredEntrance(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "top") { InkTopBar("Notebooks", Modifier.staggeredEntrance(0)) }
+            item(key = "total") { TotalBar(totalCount, Modifier.staggeredEntrance(1)) }
+            item(key = "search") { SearchField(query, { query = it }, Modifier.staggeredEntrance(2)) }
+            item(key = "sort") {
+                Row(Modifier.fillMaxWidth().staggeredEntrance(3), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NotebookSort.entries.forEach { s -> InkChip(s.label, selected = s == sort, onClick = { onSort(s) }) }
                 }
             }
-            if (notebooks.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+            if (shown.isEmpty()) {
+                item(key = "empty") {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyState("No notebooks yet", "Create one to keep related notes together.")
-                        InkButton("New notebook", ::newNotebook)
+                        if (query.isBlank()) {
+                            EmptyState("No notebooks yet", "Create one to keep related notes together.")
+                            InkButton("New notebook", ::newNotebook)
+                        } else {
+                            EmptyState("No matches", "No notebook is named \"${query.trim()}\".")
+                        }
                     }
                 }
             }
-            itemsIndexed(notebooks, key = { _, nb -> nb.id }) { i, nb ->
-                NotebookCard(
+            itemsIndexed(shown, key = { _, nb -> nb.id }) { i, nb ->
+                NotebookRow(
                     nb = nb,
                     count = noteCount(nb.id),
                     onClick = { onOpen(nb.id) },
                     onMenu = { menuFor = nb },
-                    modifier = Modifier.animateItem().staggeredEntrance(i + 2),
+                    modifier = Modifier.animateItem().staggeredEntrance(i + 3),
                 )
             }
         }
@@ -192,37 +195,49 @@ private fun TotalBar(count: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun NotebookCard(nb: Notebook, count: Int, onClick: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = Ink.colors
-    val tint = parseHex(nb.color)
-    val bg = lerp(c.surface, tint, 0.2f)
     val shape = RoundedCornerShape(26.dp)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .pressScale(onClick)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, tint.copy(alpha = 0.35f), shape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    Row(
+        modifier.fillMaxWidth().height(52.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(tint), contentAlignment = Alignment.Center) {
-                Icon(notebookIcon(nb.icon), null, tint = Color(0xFF1F1B16), modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(36.dp).pressScale(onMenu), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MoreVert, "Notebook options", tint = c.subText)
-            }
-        }
-        Column {
-            Text(nb.name, color = c.text, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(
-                "$count note${if (count != 1) "s" else ""}",
-                color = c.subText,
-                style = MaterialTheme.typography.labelMedium,
+        Icon(Icons.Rounded.Search, null, tint = c.subText, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text("Search notebooks", color = c.subText, style = MaterialTheme.typography.bodyLarge)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+@Composable
+private fun NotebookRow(nb: Notebook, count: Int, onClick: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Ink.colors
+    val tint = parseHex(nb.color)
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().pressScale(onClick).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(tint), contentAlignment = Alignment.Center) {
+            Icon(notebookIcon(nb.icon), null, tint = Color(0xFF1F1B16), modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(nb.name, color = c.text, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text("$count note${if (count != 1) "s" else ""}", color = c.subText, style = MaterialTheme.typography.labelMedium)
+        }
+        Box(Modifier.size(36.dp).pressScale(onMenu), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MoreVert, "Notebook options", tint = c.subText)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = c.subText)
     }
 }
