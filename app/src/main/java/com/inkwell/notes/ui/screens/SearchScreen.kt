@@ -76,6 +76,7 @@ fun SearchScreen(
     onClearRecents: () -> Unit,
     onOpenNote: (String) -> Unit,
     onDeleteNotes: (Set<String>) -> Unit,
+    onPinNotes: (Set<String>, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val c = Ink.colors
@@ -194,7 +195,7 @@ fun SearchScreen(
             }
         }
     }
-    SelectionOverlay(sel, results.orEmpty().map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
+    SelectionOverlay(sel, results.orEmpty(), onDeleteNotes, onPinNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 

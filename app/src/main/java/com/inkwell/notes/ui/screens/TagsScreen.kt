@@ -66,6 +66,7 @@ fun TagsScreen(
     tags: List<Pair<String, Int>>,
     onOpenNote: (String) -> Unit,
     onDeleteNotes: (Set<String>) -> Unit,
+    onPinNotes: (Set<String>, Boolean) -> Unit,
     onSearch: () -> Unit,
     onNewNote: () -> Unit,
     onNewNotebook: () -> Unit,
@@ -145,7 +146,7 @@ fun TagsScreen(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
             )
         }
-        SelectionOverlay(sel, shown.map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
+        SelectionOverlay(sel, shown, onDeleteNotes, onPinNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 

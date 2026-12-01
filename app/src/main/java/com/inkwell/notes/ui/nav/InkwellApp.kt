@@ -58,6 +58,8 @@ import com.inkwell.notes.ui.screens.PlaceholderScreen
 import com.inkwell.notes.ui.screens.SearchScreen
 import com.inkwell.notes.ui.screens.TagsScreen
 import com.inkwell.notes.reminder.Reminders
+import com.inkwell.notes.ui.components.LockScreen
+import androidx.compose.runtime.DisposableEffect
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.ui.theme.InkwellTheme
 import kotlinx.coroutines.launch
@@ -92,6 +94,21 @@ fun InkwellApp(auth: AuthProvider, openNote: String? = null, onOpenNoteHandled: 
     val store = remember { InkStore(InkRepository(ctx), auth) }
     // Saves notes, notebooks and settings to disk shortly after every change.
     LaunchedEffect(store) { store.runPersistence() }
+    // Lock again when the app was in the background for more than 15 seconds.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, store) {
+        var stoppedAt = 0L
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> stoppedAt = System.currentTimeMillis()
+                androidx.lifecycle.Lifecycle.Event.ON_START ->
+                    if (stoppedAt > 0 && store.lockEnabled && System.currentTimeMillis() - stoppedAt > 15_000L) store.locked = true
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     InkwellTheme(store.themeMode) {
         val scope = rememberCoroutineScope()
         Box(Modifier.fillMaxSize().background(Ink.colors.bg)) {
@@ -105,6 +122,12 @@ fun InkwellApp(auth: AuthProvider, openNote: String? = null, onOpenNoteHandled: 
                     }
                 }
             }
+            // App lock: covers everything until the PIN / fingerprint is right.
+            AnimatedVisibility(
+                visible = store.locked && store.lockEnabled,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(260)),
+            ) { LockScreen(store) }
         }
     }
 }
@@ -160,6 +183,7 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                         onSort = { store.sort = it },
                         onOpenNote = { nav.navigate(Routes.note(it)) },
                         onDeleteNotes = { store.deleteNotes(it) },
+                        onPinNotes = { ids, pin -> store.setPinned(ids, pin) },
                         onProfile = { nav.navigate(Routes.Profile) },
                         onSearch = { nav.navigate(Routes.Search) },
                         onSettings = { nav.navigate(Routes.Settings) },
@@ -180,6 +204,7 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                         tags = store.tagCounts(),
                         onOpenNote = { nav.navigate(Routes.note(it)) },
                         onDeleteNotes = { store.deleteNotes(it) },
+                        onPinNotes = { ids, pin -> store.setPinned(ids, pin) },
                         onSearch = { nav.navigate(Routes.Search) },
                         onNewNote = { nav.navigate(Routes.newNote()) },
                         onNewNotebook = {
@@ -227,6 +252,7 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                             onBack = { nav.popBackStack() },
                             onOpenNote = { nav.navigate(Routes.note(it)) },
                             onDeleteNotes = { store.deleteNotes(it) },
+                        onPinNotes = { ids, pin -> store.setPinned(ids, pin) },
                             onNewNote = { nav.navigate(Routes.newNote(nb.id)) },
                             onAllNotebooks = { nav.popBackStack(Routes.Notebooks, inclusive = false) },
                             onSearch = { nav.navigate(Routes.Search) },
@@ -247,6 +273,7 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                         onClearRecents = { store.clearSearches() },
                         onOpenNote = { nav.navigate(Routes.note(it)) },
                         onDeleteNotes = { store.deleteNotes(it) },
+                        onPinNotes = { ids, pin -> store.setPinned(ids, pin) },
                         onBack = { nav.popBackStack() },
                     )
                 }

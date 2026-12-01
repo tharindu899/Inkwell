@@ -2,7 +2,7 @@ package com.inkwell.notes
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -12,7 +12,7 @@ import com.inkwell.notes.auth.GoogleAuth
 import com.inkwell.notes.reminder.Reminders
 import com.inkwell.notes.ui.nav.InkwellApp
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private lateinit var auth: GoogleAuth
 
     /** Note to open because a reminder notification was tapped. */

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.inkwell.notes.model.Note
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.ui.theme.InkDanger
 
@@ -94,17 +96,21 @@ fun SelectCheck(modifier: Modifier = Modifier, size: Int = 22) {
 }
 
 /**
- * Top bar that slides in while notes are selected: close, "N selected", select all, delete (asks first).
+ * Top bar that slides in while notes are selected: close, "N selected", select all, pin / unpin, delete (asks first).
  * Also makes the Back button end selection. Put it inside the screen's Box with `Modifier.align(Alignment.TopCenter)`.
  */
 @Composable
 fun SelectionOverlay(
     sel: NoteSelection,
-    allIds: List<String>,
+    notes: List<Note>,
     onDelete: (Set<String>) -> Unit,
+    onPin: (Set<String>, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = Ink.colors
+    val allIds = notes.map { it.id }
+    val chosen = notes.filter { it.id in sel.ids }
+    val allPinned = chosen.isNotEmpty() && chosen.all { it.pinned }
     // Notes that vanished (filter changed, deleted elsewhere) drop out of the selection.
     LaunchedEffect(allIds) { sel.retainOnly(allIds) }
     BackHandler(enabled = sel.active) { sel.clear() }
@@ -135,6 +141,11 @@ fun SelectionOverlay(
             )
             BarButton(Icons.Rounded.SelectAll, "Select all", c.text, c.bg) {
                 if (allIds.isNotEmpty() && sel.ids.size >= allIds.size) sel.clear() else sel.selectAll(allIds)
+            }
+            BarButton(Icons.Rounded.PushPin, if (allPinned) "Unpin selected" else "Pin selected", if (allPinned) c.bg else c.text, if (allPinned) c.text else c.bg) {
+                val ids = sel.ids
+                sel.clear()
+                onPin(ids, !allPinned)
             }
             BarButton(Icons.Rounded.Delete, "Delete selected", Color.White, InkDanger) { confirm = true }
         }

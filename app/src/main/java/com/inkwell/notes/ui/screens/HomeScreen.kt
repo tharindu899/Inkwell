@@ -65,6 +65,7 @@ fun HomeScreen(
     onSort: (SortOrder) -> Unit,
     onOpenNote: (String) -> Unit,
     onDeleteNotes: (Set<String>) -> Unit,
+    onPinNotes: (Set<String>, Boolean) -> Unit,
     onProfile: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -139,7 +140,7 @@ fun HomeScreen(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
             )
         }
-        SelectionOverlay(sel, notes.map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
+        SelectionOverlay(sel, notes, onDeleteNotes, onPinNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 

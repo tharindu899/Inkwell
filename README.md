@@ -13,6 +13,7 @@ Everything is native Compose, no WebView. Notes are still saved as the same HTML
 - Badges: `[![alt](shields.io)](link)` lines become real badge pictures (SVG via coil-svg), side by side; tap opens the link in reading mode. Toolbar "Customize" button hides unused tools
 - Select notes: long-press a note (Home, Tags, Notebook, Search) to start selecting, tap to add more, then delete them all at once
 - Reminders: bell button in the editor (quick choices or exact date and time), notification opens the note, survives reboot (needs notification + "Alarms & reminders" permission on new Android)
+- App lock: 4-digit PIN (Settings > Security) + fingerprint unlock (Android 9+); locks after 15 s in the background; 5 wrong PINs wait 30 s. Selecting notes can also pin / unpin them
 - Still to come (next part): code block buttons (copy / bottom / delete), reading mode, markdown source mode, export, toolbar customiser
 - `tools/editor-core-tests/` has the test file that was run against the `editor/` package (about 110 checks: HTML round trips, formatting, Enter / Backspace, lists, links)
 

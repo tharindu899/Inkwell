@@ -45,6 +45,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.inkwell.notes.ui.components.PinDialog
+import com.inkwell.notes.util.findFragmentActivity
+import com.inkwell.notes.util.Biometrics
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +111,9 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var confirm by remember { mutableStateOf<ConfirmSpec?>(null) }
+    var pinStep by remember { mutableStateOf<PinStep?>(null) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var pinErrorTick by remember { mutableIntStateOf(0) }
     val chevron: @Composable () -> Unit = { Icon(Icons.Rounded.ChevronRight, null, tint = c.subText) }
     val tagCount = store.tagCounts().size
     val kb = store.storageKb()
@@ -115,6 +125,8 @@ fun SettingsScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { store.importFrom(ctx.contentResolver, uri) }
     }
+    val canFingerprint = Biometrics.available(ctx)
+    val fragmentActivity = remember(ctx) { ctx.findFragmentActivity() }
     // Show the real "last backup" time from Drive when the screen opens.
     LaunchedEffect(store.user) { store.refreshBackupInfo() }
 
@@ -204,6 +216,36 @@ fun SettingsScreen(
                     }
                 }
             }
+            // ── Security ──
+            item(key = "security") {
+                SettingsGroup("Security", Modifier.staggeredEntrance(3)) {
+                    SettingsRow(Icons.Rounded.Lock, "App lock", "Ask for a 4-digit PIN when Inkwell opens",
+                        trailing = {
+                            InkSwitch(store.lockEnabled) { on ->
+                                pinError = null
+                                pinStep = if (on) PinStep.Create(null, PinGoal.Enable) else PinStep.Verify(PinGoal.Disable)
+                            }
+                        })
+                    if (store.lockEnabled) {
+                        SettingsDivider()
+                        SettingsRow(Icons.Rounded.Dialpad, "Change PIN", "Choose a new 4-digit PIN", kind = 2,
+                            onClick = { pinError = null; pinStep = PinStep.Verify(PinGoal.Change) }, trailing = chevron)
+                        if (canFingerprint) {
+                            SettingsDivider()
+                            SettingsRow(Icons.Rounded.Fingerprint, "Fingerprint unlock", "Unlock with your fingerprint instead of the PIN",
+                                trailing = {
+                                    InkSwitch(store.lockBiometric) { on ->
+                                        if (!on) store.lockBiometric = false
+                                        else fragmentActivity?.let { a ->
+                                            Biometrics.prompt(a, "Turn on fingerprint unlock", "Touch the sensor to confirm",
+                                                onSuccess = { store.lockBiometric = true; store.toast.show("Fingerprint unlock on") }, onFail = {})
+                                        }
+                                    }
+                                })
+                        }
+                    }
+                }
+            }
             // ── Editor ──
             item(key = "editor") {
                 SettingsGroup("Editor", Modifier.staggeredEntrance(3)) {
@@ -282,6 +324,41 @@ fun SettingsScreen(
     }
 
     UpdateDialog(store, appVersion) { uriHandler.openUri(it) }
+
+    pinStep?.let { step ->
+        val title: String
+        val hint: String
+        when (step) {
+            is PinStep.Verify -> { title = "Enter your PIN"; hint = "Type your current PIN to continue" }
+            is PinStep.Create -> if (step.first == null) { title = "Create a PIN"; hint = "Choose 4 digits" } else { title = "Confirm your PIN"; hint = "Type the same 4 digits again" }
+        }
+        PinDialog(
+            title = title,
+            message = pinError ?: hint,
+            error = pinError != null,
+            errorTick = pinErrorTick,
+            onStartTyping = { pinError = null },
+            onDismiss = { pinStep = null; pinError = null },
+            onComplete = { pin ->
+                when (step) {
+                    is PinStep.Verify -> {
+                        if (!store.verifyPin(pin)) { pinError = "Wrong PIN, try again"; pinErrorTick++ }
+                        else if (step.goal == PinGoal.Disable) { store.clearPin(); pinStep = null; store.toast.show("App lock off") }
+                        else pinStep = PinStep.Create(null, PinGoal.Change)
+                    }
+                    is PinStep.Create -> {
+                        if (step.first == null) pinStep = PinStep.Create(pin, step.goal)
+                        else if (step.first != pin) { pinError = "The PINs do not match"; pinErrorTick++; pinStep = PinStep.Create(null, step.goal) }
+                        else {
+                            store.setPin(pin)
+                            pinStep = null
+                            store.toast.show(if (step.goal == PinGoal.Enable) "App lock on" else "PIN changed")
+                        }
+                    }
+                }
+            },
+        )
+    }
 
     confirm?.let { spec ->
         ConfirmDialog(
@@ -374,4 +451,12 @@ private fun UpdateDialog(store: InkStore, appVersion: String, open: (String) -> 
 @Composable
 private fun Spinner() {
     CircularProgressIndicator(Modifier.size(22.dp), color = Ink.colors.text, strokeWidth = 2.dp)
+}
+
+private enum class PinGoal { Enable, Change, Disable }
+
+/** Steps of the PIN dialogs: check the current PIN, or type a new one (and then type it again). */
+private sealed interface PinStep {
+    data class Verify(val goal: PinGoal) : PinStep
+    data class Create(val first: String?, val goal: PinGoal) : PinStep
 }

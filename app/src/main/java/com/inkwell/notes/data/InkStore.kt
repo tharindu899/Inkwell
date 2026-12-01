@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.inkwell.notes.util.PinLock
 import com.inkwell.notes.model.FontSize
 import com.inkwell.notes.model.Note
 import com.inkwell.notes.model.Notebook
@@ -64,6 +65,26 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
     /** Editor toolbar tools the user turned off (see the toolbar's customise button). */
     var hiddenTools by mutableStateOf<List<String>>(emptyList())
 
+    // ── App lock (4-digit PIN + optional fingerprint) ──
+    var lockHash by mutableStateOf("")
+        private set
+    private var lockSalt by mutableStateOf("")
+    var lockBiometric by mutableStateOf(false)
+    val lockEnabled: Boolean get() = lockHash.isNotEmpty()
+    /** True while the lock screen covers the app. Starts true when the lock is on. */
+    var locked by mutableStateOf(false)
+
+    fun verifyPin(pin: String): Boolean = lockEnabled && PinLock.verify(lockSalt, lockHash, pin)
+
+    fun setPin(pin: String) {
+        lockSalt = PinLock.newSalt()
+        lockHash = PinLock.hash(lockSalt, pin)
+    }
+
+    fun clearPin() {
+        lockHash = ""; lockSalt = ""; lockBiometric = false; locked = false
+    }
+
     var user by mutableStateOf<UserProfile?>(null)
     var signingIn by mutableStateOf(false)
     var signInError by mutableStateOf<String?>(null)
@@ -88,13 +109,15 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         spellcheck = s.spellcheck; autosave = s.autosave; markdownMode = s.markdownMode; serifBody = s.serifBody
         recentSearches.addAll(s.searches)
         hiddenTools = s.hiddenTools
+        lockHash = s.lockHash; lockSalt = s.lockSalt; lockBiometric = s.lockBiometric
+        locked = lockEnabled
         user = s.user
     }
 
     // ── Saving to disk ──
     private fun currentSettings() = AppSettings(
         themeMode, fontSize, sort, notebookSort, spellcheck, autosave, markdownMode, serifBody,
-        recentSearches.toList(), user, hiddenTools,
+        recentSearches.toList(), user, hiddenTools, lockHash, lockSalt, lockBiometric,
     )
 
     /** Call once from the root composable (LaunchedEffect). Saves shortly after every change. */
@@ -154,6 +177,21 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         if (ids.isEmpty()) return
         notes.removeAll { it.id in ids }
         toast.show(if (ids.size == 1) "Note deleted" else "${ids.size} notes deleted")
+    }
+
+    /** Pins (or unpins) several notes at once (selection mode). */
+    fun setPinned(ids: Set<String>, pinned: Boolean) {
+        var next = (notes.filter { it.pinned && it.pinOrder != null }.maxOfOrNull { it.pinOrder ?: 0 } ?: -1) + 1
+        var changed = 0
+        for (i in notes.indices) {
+            val n = notes[i]
+            if (n.id !in ids || n.pinned == pinned) continue
+            notes[i] = if (pinned) n.copy(pinned = true, pinOrder = n.pinOrder ?: next++) else n.copy(pinned = false, pinOrder = null)
+            changed++
+        }
+        if (changed > 0) toast.show(
+            (if (changed == 1) "Note" else "$changed notes") + (if (pinned) " pinned" else " unpinned"),
+        )
     }
 
     fun togglePin(id: String) {
@@ -426,6 +464,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         fontSize = FontSize.Medium
         spellcheck = true; autosave = true; markdownMode = true; serifBody = false
         hiddenTools = emptyList()
+        clearPin()
         lastBackup = null
         user = null
     }
