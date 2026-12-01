@@ -245,4 +245,21 @@ fun main() {
         eq("add row", Ops.tableAddRow(t, 0).rows.size, 3)
         eq("keep last row", Ops.tableDeleteRow(Ops.newTable(1, 1), 0).rows.size, 1)
     }
+
+    // ── selecting across lines ──
+    run {
+        val a = TextBlock(text = "Hello world", marks = listOf(Mark(6, 11, Fmt.BOLD)))
+        val b = TextBlock(kind = Kind.Bullet, text = "second line")
+        val c = TextBlock(text = "third paragraph")
+        val e = TextBlock(text = "last")
+        val doc = Doc(listOf(a, b, c, e), Sel(a.id, 0, 0), null)
+        val r = Ops.normalizeRange(doc, c.id, 5, a.id, 6)!!
+        eq("range ordered", r, Ops.BlockRange(a.id, 6, c.id, 5))
+        eq("range text", Ops.rangeText(doc, r), "world\n- second line\nthird")
+        val out = Ops.deleteRange(doc, r)
+        eq("range delete joins lines", out.blocks.map { (it as TextBlock).text }, listOf("Hello  paragraph", "last"))
+        eq("range delete caret", out.sel.start, 6)
+        eq("range inside one line", (Ops.deleteRange(doc, Ops.BlockRange(a.id, 0, a.id, 6)).blocks[0] as TextBlock).text, "world")
+        eq("range whole note leaves one empty line", Ops.deleteRange(doc, Ops.BlockRange(a.id, 0, e.id, 4)).blocks.size, 1)
+    }
 }

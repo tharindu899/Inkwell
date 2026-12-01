@@ -685,17 +685,115 @@ object Ops {
      */
     fun copyText(doc: Doc): String {
         val numbers = numbering(doc.blocks)
+        return doc.blocks.map { copyLine(it, numbers) }.joinToString("\n").trimEnd('\n', ' ')
+    }
+
+    private fun copyLine(b: Block, numbers: Map<Long, Int>): String = when (b) {
+        is TextBlock -> blockSource(b, numbers)
+        is DividerBlock -> "---"
+        is ImageBlock -> if (b.badge) badgeSource(b) else if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})"
+        is TableBlock -> tableToMarkdown(b)
+        is RawBlock -> b.html.replace(Regex("<[^>]*>"), " ").replace(Regex("[ \\t]+"), " ").trim()
+    }
+
+    // ── selection across several blocks (drag from one line into another) ──
+
+    /** From (startId, startOff) to (endId, endOff), in document order. Offsets are positions inside the blocks' text. */
+    data class BlockRange(val startId: Long, val startOff: Int, val endId: Long, val endOff: Int)
+
+    /** Orders two points (anchor, focus) so that the range runs from the earlier to the later one; null if a block is gone. */
+    fun normalizeRange(doc: Doc, aId: Long, aOff: Int, bId: Long, bOff: Int): BlockRange? {
+        val ai = doc.indexOf(aId)
+        val bi = doc.indexOf(bId)
+        if (ai < 0 || bi < 0) return null
+        return if (ai < bi || (ai == bi && aOff <= bOff)) BlockRange(aId, aOff, bId, bOff) else BlockRange(bId, bOff, aId, aOff)
+    }
+
+    /** Which part of block [id]'s text the range covers (from, to), or null when the block is outside the range. */
+    fun rangeSpan(doc: Doc, r: BlockRange, id: Long): Pair<Int, Int>? {
+        val si = doc.indexOf(r.startId)
+        val ei = doc.indexOf(r.endId)
+        val i = doc.indexOf(id)
+        if (si < 0 || ei < 0 || i < si || i > ei) return null
+        val len = (doc.blocks[i] as? TextBlock)?.text?.length ?: 0
+        val from = if (i == si) r.startOff.coerceIn(0, len) else 0
+        val to = if (i == ei) r.endOff.coerceIn(0, len) else len
+        return from to maxOf(from, to)
+    }
+
+    /** True for blocks strictly between the ends of the range (images, tables ... in the middle). */
+    fun inRangeMiddle(doc: Doc, r: BlockRange, id: Long): Boolean {
+        val si = doc.indexOf(r.startId)
+        val ei = doc.indexOf(r.endId)
+        val i = doc.indexOf(id)
+        return si >= 0 && ei >= 0 && i > si && i < ei
+    }
+
+    /** The selected text for Copy / Cut: the part of the first block, the whole blocks between, the part of the last block. */
+    fun rangeText(doc: Doc, r: BlockRange): String {
+        val si = doc.indexOf(r.startId)
+        val ei = doc.indexOf(r.endId)
+        if (si < 0 || ei < 0 || si > ei) return ""
+        val numbers = numbering(doc.blocks)
         val out = ArrayList<String>()
-        for (b in doc.blocks) {
-            when (b) {
-                is TextBlock -> out.add(blockSource(b, numbers))
-                is DividerBlock -> out.add("---")
-                is ImageBlock -> out.add(if (b.badge) badgeSource(b) else if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})")
-                is TableBlock -> out.add(tableToMarkdown(b))
-                is RawBlock -> out.add(b.html.replace(Regex("<[^>]*>"), " ").replace(Regex("[ \\t]+"), " ").trim())
+        for (i in si..ei) {
+            val b = doc.blocks[i]
+            if (b is TextBlock) {
+                val from = if (i == si) r.startOff.coerceIn(0, b.text.length) else 0
+                val to = if (i == ei) r.endOff.coerceIn(0, b.text.length) else b.text.length
+                val whole = from == 0 && to >= b.text.length
+                // A fully selected line keeps its Markdown (# - 1. ...); a partly selected one is just the picked words.
+                out.add(if (whole && si != ei) blockSource(b, numbers) else b.text.substring(from, maxOf(from, to)))
+            } else {
+                out.add(copyLine(b, numbers))
             }
         }
-        return out.joinToString("\n").trimEnd('\n', ' ')
+        return out.joinToString("\n")
+    }
+
+    /**
+     * Removes the selected text. The part of the first block before the range and the part of the last block after it
+     * join into one block (it keeps the first block's style); whole blocks in between disappear.
+     */
+    fun deleteRange(doc: Doc, r: BlockRange): Doc {
+        val si = doc.indexOf(r.startId)
+        val ei = doc.indexOf(r.endId)
+        if (si < 0 || ei < 0 || si > ei) return doc
+        val sb = doc.blocks[si]
+        val eb = doc.blocks[ei]
+        if (si == ei && sb is TextBlock) {
+            val from = r.startOff.coerceIn(0, sb.text.length)
+            val to = r.endOff.coerceIn(from, sb.text.length)
+            if (from == to) return doc
+            return applyEdit(doc, sb.id, sb.text.removeRange(from, to), from, false)
+        }
+        var d = doc
+        var head: TextBlock? = null
+        var tail: TextBlock? = null
+        if (sb is TextBlock) {
+            val keep = sb.text.substring(0, r.startOff.coerceIn(0, sb.text.length))
+            d = applyEdit(d, sb.id, keep, keep.length, false)
+            head = d.blocks.firstOrNull { it.id == sb.id } as? TextBlock
+        }
+        if (eb is TextBlock) {
+            val keep = eb.text.substring(r.endOff.coerceIn(0, eb.text.length))
+            d = applyEdit(d, eb.id, keep, 0, false)
+            tail = d.blocks.firstOrNull { it.id == eb.id } as? TextBlock
+        }
+        val merged: TextBlock? = when {
+            head != null && tail != null -> head.copy(text = head.text + tail.text, marks = head.marks + Marks.shift(tail.marks, head.text.length))
+            head != null -> head
+            else -> tail
+        }
+        val blocks = ArrayList<Block>()
+        blocks.addAll(doc.blocks.subList(0, si))
+        if (merged != null) blocks.add(merged)
+        blocks.addAll(doc.blocks.subList(ei + 1, doc.blocks.size))
+        val keepEmpty = blocks.none { it is TextBlock }
+        if (keepEmpty) blocks.add(TextBlock())
+        val target = (merged ?: blocks.filterIsInstance<TextBlock>().first())
+        val caret = head?.text?.length ?: 0
+        return Doc(blocks, Sel(target.id, caret, caret), null)
     }
 
     /** One text block written as its Markdown source line(s). */

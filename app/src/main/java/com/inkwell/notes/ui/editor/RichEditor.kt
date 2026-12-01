@@ -38,6 +38,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -135,22 +139,22 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
         val b = group.first()
         when (b) {
             is TextBlock -> TextBlockRow(ctrl, b, numbers[b.id], style, placeholder = onlyEmpty)
-            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { DividerView(b) }
+            is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.isBlockSelected(b.id), readOnly = ctrl.readOnly) { DividerView(b) }
             is ImageBlock -> if (b.badge) {
                 val onLink = LocalLinkHandler.current
                 BadgeRow(
-                    group.filterIsInstance<ImageBlock>(), readOnly = ctrl.readOnly, selected = ctrl.allSelected,
+                    group.filterIsInstance<ImageBlock>(), readOnly = ctrl.readOnly, selected = ctrl.isBlockSelected(b.id),
                     onOpen = onLink, onDelete = { ctrl.deleteBlock(it) },
                 )
             } else BlockFrame(
-                { ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly,
+                { ctrl.deleteBlock(b.id) }, selected = ctrl.isBlockSelected(b.id), readOnly = ctrl.readOnly,
                 actions = {
                     SizeChip("S", b.width <= 200) { ctrl.replaceBlock(b.id, b.copy(width = 150)) }
                     SizeChip("M", b.width in 201..500) { ctrl.replaceBlock(b.id, b.copy(width = 300)) }
                     SizeChip("L", b.width > 500) { ctrl.replaceBlock(b.id, b.copy(width = 900)) }
                 },
             ) { ImageView(b) }
-            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) {
+            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.isBlockSelected(b.id), readOnly = ctrl.readOnly) {
                 TableView(
                     b,
                     editable = !ctrl.readOnly,
@@ -158,7 +162,7 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
                     onStructure = { f -> ctrl.editTable(b.id) { f(it) } },
                 )
             }
-            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { RawView(b) }
+            is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.isBlockSelected(b.id), readOnly = ctrl.readOnly) { RawView(b) }
         }
     }
 }
@@ -300,9 +304,16 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
         val lh = if (st.body.lineHeight.isSpecified) st.body.lineHeight.toDp() else (st.body.fontSize.value * 1.5f).sp.toDp()
         ((lh - 22.dp) / 2).coerceAtLeast(0.dp)
     }
+    // Selected by dragging across lines: whole lines get the same highlight as "select all", the first / last line only the picked words.
+    val span = ctrl.rangeSpanFor(b.id)
+    val rowFull = ctrl.allSelected || (span != null && span.first == 0 && span.second >= b.text.length)
+    val partial = if (span != null && !rowFull && span.second > span.first) span else null
+    val info = remember(b.id) { ctrl.fieldInfo(b.id) }
+    DisposableEffect(b.id) { onDispose { ctrl.dropField(b.id) } }
+    val accent = c.accent
     val rowModifier = Modifier
         .fillMaxWidth()
-        .then(if (ctrl.allSelected) Modifier.background(c.accent.copy(alpha = 0.28f)) else Modifier)
+        .then(if (rowFull) Modifier.background(c.accent.copy(alpha = 0.28f)) else Modifier)
         .padding(start = (if (b.kind.isList) b.indent * 22 else 0).dp, top = rowTopPadding(b.kind), bottom = rowBottomPadding(b.kind))
 
     Row(rowModifier.then(if (b.kind == Kind.Quote) Modifier.height(IntrinsicSize.Min) else Modifier)) {
@@ -326,7 +337,9 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
             .weight(1f)
             .then(
                 if (isCode) Modifier.clip(RoundedCornerShape(14.dp)).background(c.surface)
-                    .border(1.dp, c.border, RoundedCornerShape(14.dp)).padding(12.dp)
+                    .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                    .drawWithContent { drawContent(); if (rowFull) drawRect(accent.copy(alpha = 0.28f)) }
+                    .padding(12.dp)
                 else Modifier,
             )
         CompositionLocalProvider(LocalTextSelectionColors provides selColors) {
@@ -338,7 +351,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                 textStyle = style,
                 cursorBrush = SolidColor(c.accent),
                 visualTransformation = transformation,
-                onTextLayout = { layout = it },
+                onTextLayout = { layout = it; info.layout = it },
                 keyboardOptions = KeyboardOptions(
                     capitalization = if (isCode) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = st.spellcheck && !isCode,
@@ -347,6 +360,15 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(linkTap)
+                    .onGloballyPositioned { info.coords = it }
+                    .drawBehind {
+                        val p = partial
+                        val l = layout
+                        if (p != null && l != null) {
+                            val n = l.layoutInput.text.length
+                            drawPath(l.getPathForRange((p.first + 1).coerceIn(0, n), (p.second + 1).coerceIn(0, n)), accent.copy(alpha = 0.35f))
+                        }
+                    }
                     .focusRequester(focus)
                     .bringIntoViewRequester(bringIntoView)
                     .onFocusChanged { f ->

@@ -8,6 +8,8 @@ import com.inkwell.notes.editor.Align
 import com.inkwell.notes.editor.Block
 import com.inkwell.notes.editor.Doc
 import com.inkwell.notes.editor.Kind
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.text.TextLayoutResult
 import com.inkwell.notes.editor.Ops
 import com.inkwell.notes.editor.TableBlock
 
@@ -40,6 +42,19 @@ class EditorController(
     var allSelected by mutableStateOf(false)
         private set
 
+    /** Text selected by dragging from one line into another (null = none). Copy / Cut / Delete act on it. */
+    var range by mutableStateOf<Ops.BlockRange?>(null)
+        private set
+
+    /** On-screen position and text layout of every visible text field, used to find the text under a finger. */
+    class FieldInfo {
+        var coords: LayoutCoordinates? = null
+        var layout: TextLayoutResult? = null
+    }
+    val fields = HashMap<Long, FieldInfo>()
+    fun fieldInfo(id: Long): FieldInfo = fields.getOrPut(id) { FieldInfo() }
+    fun dropField(id: Long) { fields.remove(id) }
+
     private var historyTick by mutableStateOf(0)
     private val undoStack = ArrayDeque<Doc>()
     private val redoStack = ArrayDeque<Doc>()
@@ -53,6 +68,7 @@ class EditorController(
 
     private fun commit(next: Doc, typing: Boolean = false) {
         if (next.blocks != doc.blocks) {
+            range = null
             val now = System.currentTimeMillis()
             val grouped = typing && lastTypeBlock == doc.sel.id && now - lastTypeAt < 900
             if (!grouped) {
@@ -90,6 +106,7 @@ class EditorController(
         val s = doc.sel
         // Moving the caret / tapping elsewhere ends "select all".
         if (allSelected && (s.id != id || s.start != start || s.end != end)) allSelected = false
+        if (range != null) range = null
         doc = Ops.setSelection(doc, id, start, end)
     }
 
@@ -103,8 +120,31 @@ class EditorController(
     }
 
     // ── select all ──
-    fun selectAll() { allSelected = true }
-    fun toggleSelectAll() { allSelected = !allSelected }
+    fun selectAll() { range = null; allSelected = true }
+    fun toggleSelectAll() { range = null; allSelected = !allSelected }
+
+    // ── selecting across lines ──
+    fun setRange(aId: Long, aOff: Int, bId: Long, bOff: Int) {
+        allSelected = false
+        range = Ops.normalizeRange(doc, aId, aOff, bId, bOff)
+    }
+    fun clearRange() { if (range != null) range = null }
+    /** (from, to) of the selection inside block [id], or null when the block is not part of it. */
+    fun rangeSpanFor(id: Long): Pair<Int, Int>? = range?.let { Ops.rangeSpan(doc, it, id) }
+    /** Images, tables ... that lie fully inside the dragged selection (or everything after Select all). */
+    fun isBlockSelected(id: Long): Boolean = allSelected || range?.let { Ops.inRangeMiddle(doc, it, id) } == true
+    val hasSelection: Boolean get() = allSelected || range != null
+    /** What Copy / Cut put on the clipboard: the dragged selection, or the whole note after Select all. */
+    fun selectionText(): String = range?.let { Ops.rangeText(doc, it) } ?: plainText()
+    /** Cut / Delete for the dragged selection or the whole note. */
+    fun deleteSelection() {
+        val r = range
+        if (r == null) { deleteAll(); return }
+        if (readOnly) return
+        range = null
+        commit(Ops.deleteRange(doc, r))
+        pendingFocus = doc.sel.id
+    }
     /** Text that Copy / Cut put on the clipboard while everything is selected (whole note, nothing dropped). */
     fun plainText(): String = Ops.copyText(doc)
 

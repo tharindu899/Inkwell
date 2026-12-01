@@ -42,6 +42,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.inkwell.notes.editor.Kind
 import com.inkwell.notes.editor.isHeading
 import com.inkwell.notes.ui.editor.LocalLinkHandler
+import com.inkwell.notes.ui.editor.rememberRangeSelect
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -123,6 +124,8 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     var notebookSheet by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
     var reminderDialog by remember { mutableStateOf(false) }
+    val editList = rememberLazyListState()
+    val editRange = rememberRangeSelect(ctrl, editList)
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -234,6 +237,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         val uriHandler = LocalUriHandler.current
         val readScope = rememberCoroutineScope()
         val readList = rememberLazyListState()
+        val readRange = rememberRangeSelect(readCtrl, readList)
         val hasTitle = note.title.isNotBlank()
         // "#heading" links (a README's table of contents) scroll to that heading; other links open in the browser / mail app.
         val openLink: (String) -> Unit = { url ->
@@ -249,7 +253,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         CompositionLocalProvider(LocalLinkHandler provides openLink) {
             ProvideEditorTextToolbar(readCtrl) {
                 LazyColumn(
-                    Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.displayCutout),
+                    Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.displayCutout).then(readRange),
                     state = readList,
                     contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 80.dp),
                 ) {
@@ -288,7 +292,8 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         }
 
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().then(editRange),
+            state = editList,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
         ) {
             item(key = "meta") {

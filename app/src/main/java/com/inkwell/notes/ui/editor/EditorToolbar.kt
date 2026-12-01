@@ -132,11 +132,12 @@ fun EditorToolbar(
     val groups: List<List<ToolItem>> = listOf(
         buildList {
             add(ToolItem("selectall", "Select all", Icons.Rounded.SelectAll, active = ctrl.allSelected) { ctrl.toggleSelectAll() })
-            if (ctrl.allSelected) {
-                add(ToolItem("copyall", "Copy all", Icons.Rounded.ContentCopy, hideable = false) { clipboard.setText(AnnotatedString(ctrl.plainText())) })
-                add(ToolItem("cutall", "Cut all", Icons.Rounded.ContentCut, hideable = false) {
-                    clipboard.setText(AnnotatedString(ctrl.plainText()))
-                    ctrl.deleteAll()
+            if (ctrl.hasSelection) {
+                // After Select all this is the whole note; after dragging across lines it is just the dragged text.
+                add(ToolItem("copyall", "Copy", Icons.Rounded.ContentCopy, hideable = false) { clipboard.setText(AnnotatedString(ctrl.selectionText())) })
+                add(ToolItem("cutall", "Cut", Icons.Rounded.ContentCut, hideable = false) {
+                    clipboard.setText(AnnotatedString(ctrl.selectionText()))
+                    ctrl.deleteSelection()
                 })
             }
         },
