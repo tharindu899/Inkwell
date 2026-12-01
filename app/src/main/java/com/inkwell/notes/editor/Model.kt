@@ -57,6 +57,10 @@ data class ImageBlock(
     val alt: String = "image",
     val width: Int = 180,
     val drawing: Boolean = false,
+    /** Small status badge (shields.io ...): shown at its natural size, side by side with other badges. */
+    val badge: Boolean = false,
+    /** Where tapping the picture goes (badge inside a Markdown link). */
+    val href: String = "",
 ) : Block()
 
 data class TableBlock(

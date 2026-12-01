@@ -19,6 +19,7 @@ object MdImport {
     private val HTML_IMG = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val ATTR = Regex("(\\w+)\\s*=\\s*\"([^\"]*)\"")
     private val CODE_OR_TAG = Regex("`[^`\\n]*`|<[^>]*>")
+    private val BADGE_URL = Regex("shields\\.io|badgen\\.net|badge|travis-ci|codecov", RegexOption.IGNORE_CASE)
     private val RASTER = Regex("\\.(png|jpe?g|gif|webp|bmp)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
     private fun decode(s: String) = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
@@ -203,12 +204,16 @@ object MdImport {
                     val img = imageBlock(tk.groupValues[2], tk.groupValues[1], 260)
                     if (img != null) { emit(img, i); i++; continue }
                 }
-                val text = tokens.mapNotNull { m ->
+                for (m in tokens) {
                     val alt = m.groupValues[1].trim()
+                    val src = m.groupValues[2]
                     val link = m.groupValues[3]
-                    if (alt.isEmpty()) null else if (link.isNotEmpty()) "[$alt]($link)" else alt
-                }.joinToString("  ")
-                if (text.isNotEmpty()) emitPara(para(Kind.Paragraph, text, html = false), i)
+                    if (src.startsWith("http") && BADGE_URL.containsMatchIn(src)) {
+                        emit(ImageBlock(src = src, alt = alt.ifBlank { "badge" }, badge = true, href = link), i)
+                    } else if (alt.isNotEmpty()) {
+                        emitPara(para(Kind.Paragraph, if (link.isNotEmpty()) "[$alt]($link)" else alt, html = false), i)
+                    }
+                }
                 i++
                 continue
             }

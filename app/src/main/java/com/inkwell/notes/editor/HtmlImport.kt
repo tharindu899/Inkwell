@@ -234,7 +234,9 @@ object HtmlImport {
             Regex("drawing|sketch", RegexOption.IGNORE_CASE).containsMatchIn(alt)
         fun px(s: String?): Int? = Regex("width\\s*:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(s ?: "")?.groupValues?.get(1)?.toIntOrNull()
         val width = px(figure?.attrs?.get("style")) ?: px(img.attrs["style"]) ?: img.attrs["width"]?.toIntOrNull() ?: (if (drawing) 190 else 180)
-        return ImageBlock(Ids.next(), img.attrs["src"] ?: "", alt, width.coerceIn(24, 900), drawing)
+        val badge = figure?.attrs?.get("data-media") == "badge"
+        val href = figure?.attrs?.get("data-href").orEmpty()
+        return ImageBlock(Ids.next(), img.attrs["src"] ?: "", alt, width.coerceIn(24, 900), drawing && !badge, badge, href)
     }
 
     private fun rawText(n: HNode, sb: StringBuilder) {

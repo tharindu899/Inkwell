@@ -10,6 +10,7 @@ Everything is native Compose, no WebView. Notes are still saved as the same HTML
 - Markdown shortcuts: `# ` `## ` `### ` `- ` `* ` `1. ` `[] ` `> ` and `` ``` `` / `---` + Enter. Enter on an empty list item leaves the list, Backspace at the start of a block turns it into a paragraph or merges it with the previous one
 - Auto-save 0.7 s after the last change, and when you leave the screen or the app goes to the background
 - Table tool (edit cells, add / remove rows and columns; with Markdown off a table is shown as Markdown text), photo tool (gallery picker, S/M/L size), drawing tool (sketch pad), tag "+" with a tag dialog
+- Badges: `[![alt](shields.io)](link)` lines become real badge pictures (SVG via coil-svg), side by side; tap opens the link in reading mode. Toolbar "Customize" button hides unused tools
 - Still to come (next part): code block buttons (copy / bottom / delete), reading mode, markdown source mode, export, toolbar customiser
 - `tools/editor-core-tests/` has the test file that was run against the `editor/` package (about 110 checks: HTML round trips, formatting, Enter / Backspace, lists, links)
 

@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.inkwell.notes.editor.Align
+import com.inkwell.notes.editor.Block
 import com.inkwell.notes.editor.DividerBlock
 import com.inkwell.notes.editor.Fmt
 import com.inkwell.notes.editor.ImageBlock
@@ -119,11 +120,26 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
     val blocks = ctrl.doc.blocks
     val numbers = Ops.numbering(blocks)
     val onlyEmpty = blocks.size == 1 && (blocks[0] as? TextBlock)?.text?.isEmpty() == true
-    itemsIndexed(blocks, key = { _, b -> b.id }) { _, b ->
+    // Neighbouring badges share one row (so they flow side by side like on GitHub).
+    val groups = ArrayList<List<Block>>()
+    for (blk in blocks) {
+        val last = groups.lastOrNull()
+        val lastFirst = last?.firstOrNull()
+        if (blk is ImageBlock && blk.badge && last != null && lastFirst is ImageBlock && lastFirst.badge) groups[groups.lastIndex] = last + blk
+        else groups.add(listOf(blk))
+    }
+    items(groups, key = { it.first().id }) { group ->
+        val b = group.first()
         when (b) {
             is TextBlock -> TextBlockRow(ctrl, b, numbers[b.id], style, placeholder = onlyEmpty)
             is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { DividerView(b) }
-            is ImageBlock -> BlockFrame(
+            is ImageBlock -> if (b.badge) {
+                val onLink = LocalLinkHandler.current
+                BadgeRow(
+                    group.filterIsInstance<ImageBlock>(), readOnly = ctrl.readOnly, selected = ctrl.allSelected,
+                    onOpen = onLink, onDelete = { ctrl.deleteBlock(it) },
+                )
+            } else BlockFrame(
                 { ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly,
                 actions = {
                     SizeChip("S", b.width <= 200) { ctrl.replaceBlock(b.id, b.copy(width = 150)) }

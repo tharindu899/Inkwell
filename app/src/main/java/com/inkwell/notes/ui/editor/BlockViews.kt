@@ -1,6 +1,16 @@
 package com.inkwell.notes.ui.editor
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import coil.ImageLoader
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
 import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -252,4 +262,71 @@ fun RawView(b: RawBlock) {
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+}
+
+/**
+ * Status badges (shields.io ...) drawn at their natural size, side by side and wrapping onto the next line.
+ * Reading mode: tapping a badge opens its link. Editing: tapping a badge shows a delete button on it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BadgeRow(
+    badges: List<ImageBlock>,
+    readOnly: Boolean,
+    selected: Boolean,
+    onOpen: (String) -> Unit,
+    onDelete: (Long) -> Unit,
+) {
+    val c = Ink.colors
+    var armed by remember { mutableStateOf<Long?>(null) }
+    val shape = RoundedCornerShape(5.dp)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .then(if (selected) Modifier.background(c.accent.copy(alpha = 0.28f)) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        badges.forEach { b ->
+            Box(
+                Modifier.pressScale {
+                    if (readOnly) { if (b.href.isNotBlank()) onOpen(b.href) }
+                    else armed = if (armed == b.id) null else b.id
+                },
+            ) {
+                BadgeImage(b)
+                if (armed == b.id) {
+                    Box(
+                        Modifier.matchParentSize().clip(shape).background(Color.Black.copy(alpha = 0.55f))
+                            .pressScale { armed = null; onDelete(b.id) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Delete, "Delete badge", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeImage(b: ImageBlock) {
+    val c = Ink.colors
+    val context = LocalContext.current
+    // Badges are SVG pictures, which the default loader cannot draw.
+    val loader = remember(context) { ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build() }
+    val painter = rememberAsyncImagePainter(
+        model = ImageRequest.Builder(context).data(b.src).crossfade(true).build(),
+        imageLoader = loader,
+    )
+    val h = 22.dp
+    val shape = RoundedCornerShape(5.dp)
+    if (painter.state is AsyncImagePainter.State.Error) {
+        // Offline or blocked: show the badge name instead of nothing.
+        Text(
+            b.alt, color = c.text, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.height(h).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(horizontal = 8.dp),
+        )
+        return
+    }
+    val size = painter.intrinsicSize
+    val w = if (size.isSpecified && size.height > 0f) h * (size.width / size.height) else 70.dp
+    Image(painter, b.alt, Modifier.height(h).width(w).clip(shape), contentScale = ContentScale.Fit)
 }

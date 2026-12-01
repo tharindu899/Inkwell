@@ -690,7 +690,7 @@ object Ops {
             when (b) {
                 is TextBlock -> out.add(blockSource(b, numbers))
                 is DividerBlock -> out.add("---")
-                is ImageBlock -> out.add(if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})")
+                is ImageBlock -> out.add(if (b.badge) badgeSource(b) else if (b.src.startsWith("data:")) "![${b.alt}](image)" else "![${b.alt}](${b.src})")
                 is TableBlock -> out.add(tableToMarkdown(b))
                 is RawBlock -> out.add(b.html.replace(Regex("<[^>]*>"), " ").replace(Regex("[ \\t]+"), " ").trim())
             }
@@ -736,6 +736,7 @@ object Ops {
                     }
                 }
                 b is DividerBlock -> out.add(TextBlock(b.id, Kind.Paragraph, "---"))
+                b is ImageBlock && b.badge -> out.add(TextBlock(b.id, Kind.Paragraph, badgeSource(b)))
                 b is TableBlock -> {
                     // A table becomes its Markdown table lines, one paragraph per row (| a | b |).
                     var first = true
@@ -752,6 +753,10 @@ object Ops {
         val len = (out.first { it.id == sel.id } as? TextBlock)?.text?.length ?: 0
         return Doc(out, Sel(sel.id, minOf(sel.start, len), minOf(sel.end, len)), null)
     }
+
+    /** A badge written as Markdown: [![alt](image)](link), or ![alt](image) when it has no link. */
+    private fun badgeSource(b: ImageBlock): String =
+        if (b.href.isNotEmpty()) "[![${b.alt}](${b.src})](${b.href})" else "![${b.alt}](${b.src})"
 
     private const val MD_FMT = Fmt.BOLD or Fmt.ITALIC or Fmt.STRIKE or Fmt.MARK or Fmt.CODE or Fmt.LINK
 

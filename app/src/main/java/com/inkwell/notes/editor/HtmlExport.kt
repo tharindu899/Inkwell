@@ -49,10 +49,10 @@ object HtmlExport {
                 }
                 is DividerBlock -> sb.append("<hr>")
                 is ImageBlock -> {
-                    val media = if (b.drawing) "drawing" else "image"
-                    val fig = if (b.drawing) "drawing-figure" else "photo-figure"
+                    val media = if (b.badge) "badge" else if (b.drawing) "drawing" else "image"
+                    val fig = if (b.badge) "badge-figure" else if (b.drawing) "drawing-figure" else "photo-figure"
                     sb.append("<figure class=\"editor-figure ").append(fig).append("\" contenteditable=\"false\" data-media=\"").append(media)
-                        .append("\" style=\"width:").append(b.width).append("px\"><img src=\"").append(Html.escapeAttr(b.src))
+                        .append("\"").append(if (b.href.isNotEmpty()) " data-href=\"" + Html.escapeAttr(b.href) + "\"" else "").append(" style=\"width:").append(b.width).append("px\"><img src=\"").append(Html.escapeAttr(b.src))
                         .append("\" alt=\"").append(Html.escapeAttr(b.alt)).append("\" class=\"editor-inline-image\" loading=\"lazy\"></figure>")
                 }
                 is TableBlock -> writeTable(sb, b)
