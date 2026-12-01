@@ -11,7 +11,7 @@ import java.time.OffsetDateTime
 object InkJson {
     private val NOTE_KEYS = setOf(
         "id", "title", "content", "markdown", "notebookId", "tags", "pinned", "favorite",
-        "pinOrder", "createdAt", "updatedAt", "wordCount",
+        "pinOrder", "createdAt", "updatedAt", "wordCount", "reminderAt",
     )
     private val NOTEBOOK_KEYS = setOf("id", "name", "color", "icon", "createdAt")
 
@@ -55,6 +55,7 @@ object InkJson {
             updatedAt = updated,
             markdown = o.optString("markdown"),
             favorite = o.optBoolean("favorite", false),
+            reminderAt = parseIso(o.optString("reminderAt")).takeIf { it > 0 },
             extraJson = extras(o, NOTE_KEYS),
         )
     }
@@ -73,6 +74,7 @@ object InkJson {
         o.put("tags", JSONArray(n.tags))
         o.put("pinned", n.pinned)
         o.put("favorite", n.favorite)
+        if (n.reminderAt != null) o.put("reminderAt", toIso(n.reminderAt)) else o.remove("reminderAt")
         if (n.pinOrder != null) o.put("pinOrder", n.pinOrder) else o.remove("pinOrder")
         o.put("createdAt", toIso(n.createdAt))
         o.put("updatedAt", toIso(n.updatedAt))

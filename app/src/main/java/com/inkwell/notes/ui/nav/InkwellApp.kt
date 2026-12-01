@@ -57,6 +57,7 @@ import com.inkwell.notes.ui.screens.NotebooksScreen
 import com.inkwell.notes.ui.screens.PlaceholderScreen
 import com.inkwell.notes.ui.screens.SearchScreen
 import com.inkwell.notes.ui.screens.TagsScreen
+import com.inkwell.notes.reminder.Reminders
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.ui.theme.InkwellTheme
 import kotlinx.coroutines.launch
@@ -86,7 +87,7 @@ private fun NavHostController.goTab(route: String) {
 }
 
 @Composable
-fun InkwellApp(auth: AuthProvider) {
+fun InkwellApp(auth: AuthProvider, openNote: String? = null, onOpenNoteHandled: () -> Unit = {}) {
     val ctx = LocalContext.current.applicationContext
     val store = remember { InkStore(InkRepository(ctx), auth) }
     // Saves notes, notebooks and settings to disk shortly after every change.
@@ -97,7 +98,7 @@ fun InkwellApp(auth: AuthProvider) {
             // Signed out -> Login, signed in -> the main app. Fades between the two.
             Crossfade(targetState = store.user != null, animationSpec = tween(400), label = "auth") { signedIn ->
                 if (signedIn) {
-                    MainShell(store)
+                    MainShell(store, openNote, onOpenNoteHandled)
                 } else {
                     LoginScreen(store.signingIn, store.signInError, setupRequired = !store.isAuthConfigured) {
                         scope.launch { store.signIn() }
@@ -109,13 +110,24 @@ fun InkwellApp(auth: AuthProvider) {
 }
 
 @Composable
-private fun MainShell(store: InkStore) {
+private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () -> Unit) {
     run {
         val nav = rememberNavController()
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         val scope = rememberCoroutineScope()
         val ctx = LocalContext.current
+        // Alarms die with a reboot / a Drive restore: make sure every future reminder has its alarm.
+        LaunchedEffect(Unit) {
+            Reminders.ensureChannel(ctx)
+            Reminders.rescheduleAll(ctx, store.notes.toList())
+        }
+        // A reminder notification was tapped: open that note.
+        LaunchedEffect(openNote) {
+            val id = openNote ?: return@LaunchedEffect
+            if (store.noteById(id) != null) nav.navigate(Routes.note(id))
+            onOpenNoteHandled()
+        }
         val appVersion = remember {
             try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.0.0" } catch (e: Exception) { "1.0.0" }
         }

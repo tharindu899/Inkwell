@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ fun NoteListItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (note.reminderAt != null) Icon(Icons.Rounded.NotificationsActive, "Reminder", tint = c.subText, modifier = Modifier.size(14.dp))
             if (note.pinned) Icon(Icons.Rounded.PushPin, "Pinned", tint = c.subText, modifier = Modifier.size(14.dp))
         }
         Text(

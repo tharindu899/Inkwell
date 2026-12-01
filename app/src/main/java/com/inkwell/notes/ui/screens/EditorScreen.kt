@@ -95,6 +95,11 @@ import com.inkwell.notes.ui.theme.DisplayFont
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.util.countWords
 import com.inkwell.notes.util.formatRelative
+import com.inkwell.notes.reminder.Reminders
+import com.inkwell.notes.ui.components.ReminderDialog
+import com.inkwell.notes.ui.components.formatReminder
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import kotlinx.coroutines.delay
 
 /**
@@ -117,6 +122,11 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     var confirmDiscard by remember { mutableStateOf(false) }
     var notebookSheet by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
+    var reminderDialog by remember { mutableStateOf(false) }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
     var reading by rememberSaveable(noteId) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
@@ -265,6 +275,10 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             InkIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", goBack)
             Box(Modifier.weight(1f))
             if (!store.autosave) InkButton("Save", { flush(); commit() })
+            InkIconButton(
+                if (note.reminderAt != null) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                "Reminder", { reminderDialog = true },
+            )
             InkIconButton(Icons.Rounded.AutoStories, "Reading mode", { flush(); focusManager.clearFocus(); reading = true })
             PinButton(note.pinned) {
                 val next = (store.notes.filter { it.pinned && it.pinOrder != null }.maxOfOrNull { it.pinOrder ?: 0 } ?: -1) + 1
@@ -293,6 +307,25 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
                         Text(notebook?.name ?: "No notebook", color = c.text, style = MaterialTheme.typography.labelLarge)
                     }
                     Text(formatRelative(note.updatedAt), color = c.subText, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (note.reminderAt != null) {
+                item(key = "reminder") {
+                    val at = note.reminderAt ?: 0L
+                    val past = at <= System.currentTimeMillis()
+                    Row(
+                        Modifier.padding(bottom = 10.dp).pressScale { reminderDialog = true }.clip(CircleShape)
+                            .background(c.surface).border(1.dp, c.border, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, null, tint = if (past) c.subText else c.accent, modifier = Modifier.size(15.dp))
+                        Text(
+                            (if (past) "Reminded " else "Reminder ") + formatReminder(appCtx, at),
+                            color = if (past) c.subText else c.text, style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
             item(key = "title") {
@@ -367,6 +400,27 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             }
         }
     }
+    if (reminderDialog) {
+        ReminderDialog(
+            current = note.reminderAt,
+            onSet = { ms ->
+                reminderDialog = false
+                change { it.copy(reminderAt = ms) }
+                Reminders.schedule(appCtx, note.id, ms)
+                if (!Reminders.notificationsAllowed(appCtx) && android.os.Build.VERSION.SDK_INT >= 33) {
+                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                store.toast.show("Reminder set")
+            },
+            onClear = {
+                reminderDialog = false
+                change { it.copy(reminderAt = null) }
+                Reminders.cancel(appCtx, note.id)
+                store.toast.show("Reminder removed")
+            },
+            onDismiss = { reminderDialog = false },
+        )
+    }
     if (confirmDelete) {
         ConfirmDialog(
             title = "Delete this note?",
@@ -374,6 +428,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             confirmLabel = "Delete",
             onConfirm = {
                 confirmDelete = false
+                Reminders.cancel(appCtx, note.id)
                 if (store.noteById(note.id) != null) store.deleteNote(note.id)
                 onBack()
             },

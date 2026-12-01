@@ -35,6 +35,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -279,6 +282,8 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
     }
 
     val isCode = b.kind == Kind.Code
+    // "Select all" highlights the whole note, so the old selection inside this one paragraph (and its handles) must not show.
+    val selColors = if (ctrl.allSelected) TextSelectionColors(handleColor = Color.Transparent, backgroundColor = Color.Transparent) else LocalTextSelectionColors.current
     // Reading mode: a quick tap on a link opens it. Watches the tap first without consuming it, so selecting text still works.
     val onLink = LocalLinkHandler.current
     val linkTap = if (!ctrl.readOnly) Modifier else Modifier.pointerInput(b.marks, b.text) {
@@ -324,6 +329,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                     .border(1.dp, c.border, RoundedCornerShape(14.dp)).padding(12.dp)
                 else Modifier,
             )
+        CompositionLocalProvider(LocalTextSelectionColors provides selColors) {
         Box(fieldModifier) {
             BasicTextField(
                 value = tfv,
@@ -356,6 +362,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                     }
                 },
             )
+        }
         }
     }
 }

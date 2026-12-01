@@ -14,6 +14,8 @@ data class Note(
     val updatedAt: Long,
     val markdown: String = "",
     val favorite: Boolean = false,
+    /** When to remind the user about this note (epoch millis), or null. */
+    val reminderAt: Long? = null,
     /** Any other keys the web app saved on this note. Kept as-is so Drive backups round-trip safely. */
     val extraJson: String = "",
 )
