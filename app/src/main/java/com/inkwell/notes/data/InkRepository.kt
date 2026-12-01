@@ -8,6 +8,7 @@ import com.inkwell.notes.model.NotebookSort
 import com.inkwell.notes.model.SortOrder
 import com.inkwell.notes.model.ThemeMode
 import com.inkwell.notes.model.UserProfile
+import com.inkwell.notes.model.ViewMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,6 +30,8 @@ data class AppSettings(
     val lockHash: String = "",
     val lockSalt: String = "",
     val lockBiometric: Boolean = false,
+    /** Notes layout (cards / list / grid) on the list pages. */
+    val viewMode: ViewMode = ViewMode.Grid,
 )
 
 /**
@@ -81,6 +84,7 @@ class InkRepository(context: Context) {
             lockHash = prefs.getString("lockHash", "").orEmpty(),
             lockSalt = prefs.getString("lockSalt", "").orEmpty(),
             lockBiometric = prefs.getBoolean("lockBiometric", false),
+            viewMode = ViewMode.entries.firstOrNull { it.name == prefs.getString("viewMode", null) } ?: ViewMode.Grid,
             hiddenTools = prefs.getString("hiddenTools", null)?.let {
                 try { JSONArray(it).let { a -> List(a.length()) { i -> a.optString(i) } } } catch (e: Exception) { emptyList() }
             } ?: emptyList(),
@@ -102,6 +106,7 @@ class InkRepository(context: Context) {
             .putString("lockHash", s.lockHash)
             .putString("lockSalt", s.lockSalt)
             .putBoolean("lockBiometric", s.lockBiometric)
+            .putString("viewMode", s.viewMode.name)
             .apply {
                 if (s.user == null) remove("iw_profile")
                 else putString(

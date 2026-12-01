@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
@@ -80,7 +81,7 @@ fun PastelCard(
     }
     Box(base.clip(shape)) {
         Column(
-            Modifier.fillMaxWidth().background(pastel.container).padding(16.dp),
+            Modifier.fillMaxWidth().fillMaxHeight().background(pastel.container).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             content = content,
         )

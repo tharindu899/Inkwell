@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import com.inkwell.notes.model.Note
 import com.inkwell.notes.model.Notebook
 import com.inkwell.notes.model.SortOrder
+import com.inkwell.notes.ui.components.noteItems
+import com.inkwell.notes.ui.components.ViewModeBar
+import com.inkwell.notes.model.ViewMode
 import com.inkwell.notes.ui.components.ConfirmDialog
 import com.inkwell.notes.ui.components.EmptyState
 import com.inkwell.notes.ui.components.InkChip
@@ -64,6 +67,8 @@ fun NotebookDetailScreen(
     notes: List<Note>,
     sort: SortOrder,
     onSort: (SortOrder) -> Unit,
+    viewMode: ViewMode,
+    onViewMode: (ViewMode) -> Unit,
     onBack: () -> Unit,
     onOpenNote: (String) -> Unit,
     onDeleteNotes: (Set<String>) -> Unit,
@@ -91,27 +96,13 @@ fun NotebookDetailScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "hero") { Hero(notebook, notes.size, Modifier.staggeredEntrance(0)) }
-                item(key = "sort") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).staggeredEntrance(1),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Sort by", color = c.subText, style = MaterialTheme.typography.labelLarge)
-                        SortOrder.entries.forEach { s -> InkChip(s.label, selected = s == sort, onClick = { onSort(s) }) }
-                    }
-                }
+                item(key = "sort") { ViewModeBar(viewMode, onViewMode, sort, onSort, Modifier.staggeredEntrance(1)) }
                 if (notes.isEmpty()) {
                     item(key = "empty") {
                         EmptyState("No notes yet", "Tap + to write your first note in this notebook.", Modifier.fillMaxWidth())
                     }
                 }
-                itemsIndexed(notes, key = { _, n -> n.id }) { i, n ->
-                    NoteListItem(
-                        n, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.animateItem().staggeredEntrance(i + 2),
-                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
-                    )
-                }
+                noteItems(notes, viewMode, sel, onOpenNote, firstIndex = 2)
             }
         }
 

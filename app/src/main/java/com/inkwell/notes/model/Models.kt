@@ -30,6 +30,9 @@ data class Notebook(
     val extraJson: String = "",
 )
 
+/** How notes are laid out on the Home, Notebook and Tags pages: big cards, compact rows, or a 2-column grid. */
+enum class ViewMode(val label: String) { Cards("Cards"), Compact("List"), Grid("Grid") }
+
 /** Same keys as the web sort bar: modified, created, title, tags. */
 enum class SortOrder(val label: String) {
     Modified("Modified"), Created("Created"), Title("Title"), Tags("Tags")

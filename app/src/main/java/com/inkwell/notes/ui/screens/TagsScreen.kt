@@ -45,6 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.inkwell.notes.model.Note
+import com.inkwell.notes.ui.components.noteItems
+import com.inkwell.notes.ui.components.ViewModeBar
+import com.inkwell.notes.model.ViewMode
+import com.inkwell.notes.model.SortOrder
 import com.inkwell.notes.ui.components.EmptyState
 import com.inkwell.notes.ui.components.InkFab
 import com.inkwell.notes.ui.components.InkIconButton
@@ -67,6 +71,10 @@ fun TagsScreen(
     onOpenNote: (String) -> Unit,
     onDeleteNotes: (Set<String>) -> Unit,
     onPinNotes: (Set<String>, Boolean) -> Unit,
+    sort: SortOrder,
+    onSort: (SortOrder) -> Unit,
+    viewMode: ViewMode,
+    onViewMode: (ViewMode) -> Unit,
     onSearch: () -> Unit,
     onNewNote: () -> Unit,
     onNewNotebook: () -> Unit,
@@ -119,6 +127,7 @@ fun TagsScreen(
                 item(key = "notesHeader") {
                     SectionHeader(if (activeTag != null) "Notes" else "All notes", shown.size)
                 }
+                item(key = "viewBar") { ViewModeBar(viewMode, onViewMode, sort, onSort) }
                 if (shown.isEmpty()) {
                     item(key = "empty") {
                         if (activeTag != null) {
@@ -128,12 +137,7 @@ fun TagsScreen(
                         }
                     }
                 }
-                itemsIndexed(shown, key = { _, n -> n.id }) { i, n ->
-                    NoteListItem(
-                        n, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.animateItem().staggeredEntrance(i + 3),
-                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
-                    )
-                }
+                noteItems(shown, viewMode, sel, onOpenNote, firstIndex = 4)
             }
         }
 

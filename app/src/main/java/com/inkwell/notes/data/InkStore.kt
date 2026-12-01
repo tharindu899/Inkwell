@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.inkwell.notes.model.ViewMode
 import com.inkwell.notes.util.PinLock
 import com.inkwell.notes.model.FontSize
 import com.inkwell.notes.model.Note
@@ -64,6 +65,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
     var serifBody by mutableStateOf(false)
     /** Editor toolbar tools the user turned off (see the toolbar's customise button). */
     var hiddenTools by mutableStateOf<List<String>>(emptyList())
+    var viewMode by mutableStateOf(ViewMode.Grid)
 
     // ── App lock (4-digit PIN + optional fingerprint) ──
     var lockHash by mutableStateOf("")
@@ -110,6 +112,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         recentSearches.addAll(s.searches)
         hiddenTools = s.hiddenTools
         lockHash = s.lockHash; lockSalt = s.lockSalt; lockBiometric = s.lockBiometric
+        viewMode = s.viewMode
         locked = lockEnabled
         user = s.user
     }
@@ -117,7 +120,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
     // ── Saving to disk ──
     private fun currentSettings() = AppSettings(
         themeMode, fontSize, sort, notebookSort, spellcheck, autosave, markdownMode, serifBody,
-        recentSearches.toList(), user, hiddenTools, lockHash, lockSalt, lockBiometric,
+        recentSearches.toList(), user, hiddenTools, lockHash, lockSalt, lockBiometric, viewMode,
     )
 
     /** Call once from the root composable (LaunchedEffect). Saves shortly after every change. */
@@ -465,6 +468,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         spellcheck = true; autosave = true; markdownMode = true; serifBody = false
         hiddenTools = emptyList()
         clearPin()
+        viewMode = ViewMode.Grid
         lastBackup = null
         user = null
     }
