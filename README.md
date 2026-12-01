@@ -9,7 +9,8 @@ Everything is native Compose, no WebView. Notes are still saved as the same HTML
 - Tools (same as web): undo / redo, markdown shortcuts on/off, bold, italic, underline, strike, H1-H3 / paragraph, bullet / numbered / checklist (animated checkbox) / quote, align left-center-right, indent / outdent (nested lists), highlight, date-time, superscript, subscript, link, divider, inline code, code block, clear formatting
 - Markdown shortcuts: `# ` `## ` `### ` `- ` `* ` `1. ` `[] ` `> ` and `` ``` `` / `---` + Enter. Enter on an empty list item leaves the list, Backspace at the start of a block turns it into a paragraph or merges it with the previous one
 - Auto-save 0.7 s after the last change, and when you leave the screen or the app goes to the background
-- Still to come (next part): tables you can edit, photos, drawing, code block buttons (copy / bottom / delete), reading mode, markdown source mode, export, toolbar customiser
+- Table tool (edit cells, add / remove rows and columns; with Markdown off a table is shown as Markdown text), photo tool (gallery picker, S/M/L size), drawing tool (sketch pad), tag "+" with a tag dialog
+- Still to come (next part): code block buttons (copy / bottom / delete), reading mode, markdown source mode, export, toolbar customiser
 - `tools/editor-core-tests/` has the test file that was run against the `editor/` package (about 110 checks: HTML round trips, formatting, Enter / Backspace, lists, links)
 
 ## Part 5: real data layer

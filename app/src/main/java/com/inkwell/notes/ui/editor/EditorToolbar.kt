@@ -1,5 +1,8 @@
 package com.inkwell.notes.ui.editor
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,7 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.SelectAll
@@ -53,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,12 +68,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.inkwell.notes.editor.Align
 import com.inkwell.notes.editor.DividerBlock
 import com.inkwell.notes.editor.Fmt
+import com.inkwell.notes.editor.ImageBlock
 import com.inkwell.notes.editor.Kind
 import com.inkwell.notes.editor.Ops
 import com.inkwell.notes.editor.isList
@@ -78,8 +87,11 @@ import com.inkwell.notes.ui.components.pressScale
 import com.inkwell.notes.ui.theme.Ink
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** The formatting bar above the keyboard. Same tools and order as the web editor (table / photo / drawing come next part). */
+/** The formatting bar above the keyboard. Same tools and order as the web editor, including table, photo and drawing. */
 @Composable
 fun EditorToolbar(
     ctrl: EditorController,
@@ -94,7 +106,20 @@ fun EditorToolbar(
     val kind = cur?.kind
     val inCode = kind == Kind.Code
     var linkDialog by remember { mutableStateOf(false) }
+    var tableDialog by remember { mutableStateOf(false) }
+    var drawingDialog by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val src = withContext(Dispatchers.IO) { ImageCodec.fromUri(context, uri) }
+                if (src != null) ctrl.insertBlock(ImageBlock(src = src, alt = "image", width = 260))
+                else cur?.let { ctrl.focus(it.id) }
+            }
+        } else cur?.let { ctrl.focus(it.id) }
+    }
 
     // Floating dock: a rounded pill with a soft shadow that hovers above the keyboard / nav bar,
     // matching the bottom navigation pill used on the other screens.
@@ -163,12 +188,32 @@ fun EditorToolbar(
             Sep()
             Tool(Icons.Rounded.Link, "Link", Ops.linkAtSelection(doc) != null, !inCode) { linkDialog = true }
             Tool(Icons.Rounded.HorizontalRule, "Divider") { ctrl.insertBlock(DividerBlock()) }
+            Tool(Icons.Rounded.TableChart, "Insert table") { tableDialog = true }
+            Tool(Icons.Rounded.Image, "Insert image") {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            Tool(Icons.Rounded.Brush, "Drawing") { drawingDialog = true }
             Tool(Icons.Rounded.Code, "Inline code", fmt and Fmt.CODE != 0, !inCode) { ctrl.toggleFmt(Fmt.CODE) }
             Tool(Icons.Rounded.Terminal, "Code block", inCode) { ctrl.toggleKind(Kind.Code) }
             Tool(Icons.Rounded.FormatClear, "Clear formatting", enabled = !inCode) { ctrl.clearFormat() }
         }
     }
 
+    if (tableDialog) {
+        InsertTableDialog(
+            onInsert = { r, k -> tableDialog = false; ctrl.insertTable(r, k) },
+            onDismiss = { tableDialog = false; cur?.let { ctrl.focus(it.id) } },
+        )
+    }
+    if (drawingDialog) {
+        DrawingDialog(
+            onDismiss = { drawingDialog = false; cur?.let { ctrl.focus(it.id) } },
+            onDone = { src, w ->
+                drawingDialog = false
+                ctrl.insertBlock(ImageBlock(src = src, alt = "drawing", width = w, drawing = true))
+            },
+        )
+    }
     if (linkDialog) {
         LinkDialog(
             initial = Ops.linkAtSelection(doc) ?: "",

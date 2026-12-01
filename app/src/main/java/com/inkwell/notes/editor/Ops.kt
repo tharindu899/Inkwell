@@ -516,6 +516,77 @@ object Ops {
 
     fun replaceBlock(doc: Doc, id: Long, nb: Block): Doc = doc.copy(blocks = withBlock(doc, id, nb))
 
+    // ── tables ──
+    /** A fresh table: a header row ("Column 1", "Column 2" ...) and empty body rows. */
+    fun newTable(rows: Int, cols: Int): TableBlock {
+        val r = rows.coerceIn(1, 30)
+        val c = cols.coerceIn(1, 10)
+        return TableBlock(rows = List(r) { ri -> List(c) { ci -> if (ri == 0) "Column ${ci + 1}" else "" } })
+    }
+
+    /**
+     * Inserts a new table below the caret. Markdown on: a real table block you can edit cell by cell.
+     * Markdown off: the same table written as plain Markdown text lines (the note is shown as text then).
+     */
+    fun insertTable(doc: Doc, rows: Int, cols: Int, markdown: Boolean): Doc {
+        val t = newTable(rows, cols)
+        return if (markdown) insertBlock(doc, t) else insertLines(doc, tableToMarkdown(t).split('\n'))
+    }
+
+    private fun insertLines(doc: Doc, lines: List<String>): Doc {
+        val i = doc.indexOf(doc.sel.id)
+        val cur = doc.blocks.getOrNull(i)
+        val blocks = doc.blocks.toMutableList()
+        val add = lines.map { TextBlock(text = it) }
+        val at: Int
+        if (cur is TextBlock && cur.text.isEmpty() && cur.kind == Kind.Paragraph) {
+            blocks.removeAt(i)
+            blocks.addAll(i, add)
+            at = i
+        } else {
+            blocks.addAll(i + 1, add)
+            at = i + 1
+        }
+        val after = at + add.size
+        val next = blocks.getOrNull(after)
+        val target: TextBlock = if (next is TextBlock) next else TextBlock().also { blocks.add(after, it) }
+        return Doc(blocks, Sel(target.id, 0, 0), null)
+    }
+
+    fun tableEdit(doc: Doc, id: Long, f: (TableBlock) -> TableBlock): Doc {
+        val t = doc.blocks.firstOrNull { it.id == id } as? TableBlock ?: return doc
+        return doc.copy(blocks = withBlock(doc, id, f(t)))
+    }
+
+    fun tableSetCell(t: TableBlock, r: Int, c: Int, value: String): TableBlock =
+        t.copy(rows = t.rows.mapIndexed { ri, row -> if (ri != r) row else row.mapIndexed { ci, s -> if (ci == c) value else s } })
+
+    fun tableCols(t: TableBlock): Int = t.rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
+
+    /** New empty row below row [after]. */
+    fun tableAddRow(t: TableBlock, after: Int): TableBlock {
+        val rows = t.rows.toMutableList()
+        rows.add((after + 1).coerceIn(0, rows.size), List(tableCols(t)) { "" })
+        return t.copy(rows = rows)
+    }
+
+    /** New empty column right of column [after]. */
+    fun tableAddCol(t: TableBlock, after: Int): TableBlock {
+        val cols = tableCols(t)
+        return t.copy(rows = t.rows.map { row ->
+            val full = row + List((cols - row.size).coerceAtLeast(0)) { "" }
+            full.toMutableList().also { it.add((after + 1).coerceIn(0, it.size), "") }
+        })
+    }
+
+    /** Removes row [r] (the last remaining row is kept). */
+    fun tableDeleteRow(t: TableBlock, r: Int): TableBlock =
+        if (t.rows.size <= 1 || r !in t.rows.indices) t else t.copy(rows = t.rows.filterIndexed { i, _ -> i != r })
+
+    /** Removes column [c] (the last remaining column is kept). */
+    fun tableDeleteCol(t: TableBlock, c: Int): TableBlock =
+        if (tableCols(t) <= 1) t else t.copy(rows = t.rows.map { row -> row.filterIndexed { i, _ -> i != c } })
+
     // ── read-only helpers ──
     /** Number shown for each numbered list item. */
     // ── whole-document operations (used by "select all" and the MD switch) ──
@@ -646,7 +717,7 @@ object Ops {
 
     /**
      * Markdown switch OFF: shows the note as plain text. Every formatted block becomes an ordinary paragraph that
-     * contains its Markdown symbols (# - 1. > **bold** ...). Images and tables stay as they are.
+     * contains its Markdown symbols (# - 1. > **bold** ...). Tables become Markdown table lines. Images stay as they are.
      */
     fun toSource(doc: Doc): Doc {
         val numbers = numbering(doc.blocks)
@@ -665,6 +736,14 @@ object Ops {
                     }
                 }
                 b is DividerBlock -> out.add(TextBlock(b.id, Kind.Paragraph, "---"))
+                b is TableBlock -> {
+                    // A table becomes its Markdown table lines, one paragraph per row (| a | b |).
+                    var first = true
+                    for (ln in tableToMarkdown(b).split('\n')) {
+                        out.add(TextBlock(if (first) b.id else Ids.next(), Kind.Paragraph, ln))
+                        first = false
+                    }
+                }
                 else -> out.add(b)
             }
         }

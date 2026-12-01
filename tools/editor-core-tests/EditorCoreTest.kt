@@ -228,4 +228,21 @@ fun main() {
     eq("script dropped", rt("<p>a</p><script>alert(1)</script>"), "<p>a</p>")
     eq("unclosed p", rt("<p>a<p>b"), "<p>a</p><p>b</p>")
     println(if (fails == 0) "\nALL PASSED" else "\n$fails FAILED")
+
+    // ── tables with Markdown off / table tool ──
+    run {
+        val md = "| a | b |\n| --- | --- |\n| 1 | 2 |"
+        val d = Doc.of(MdImport.parse(md, keepBlank = false).blocks)
+        val src = Ops.toSource(d)
+        eq("table -> text lines", src.blocks.map { (it as? TextBlock)?.text }, listOf("| a | b |", "| --- | --- |", "| 1 | 2 |", ""))
+        check("table back with MD on", Ops.markdownAll(src).blocks.any { it is TableBlock })
+        val ins = Ops.insertTable(Doc.of(listOf(TextBlock())), 3, 2, true)
+        check("insert table block", ins.blocks[0] is TableBlock && (ins.blocks[0] as TableBlock).rows.size == 3)
+        val txt = Ops.insertTable(Doc.of(listOf(TextBlock())), 3, 2, false)
+        check("insert table as text", txt.blocks.all { it is TextBlock } && (txt.blocks[0] as TextBlock).text.startsWith("| Column 1"))
+        val t = Ops.newTable(2, 2)
+        eq("add col", Ops.tableAddCol(t, 0).rows[0].size, 3)
+        eq("add row", Ops.tableAddRow(t, 0).rows.size, 3)
+        eq("keep last row", Ops.tableDeleteRow(Ops.newTable(1, 1), 0).rows.size, 1)
+    }
 }

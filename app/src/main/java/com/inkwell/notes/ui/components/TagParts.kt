@@ -1,5 +1,7 @@
 package com.inkwell.notes.ui.components
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -33,7 +35,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -219,4 +223,52 @@ fun HighlightedText(
         buildHighlighted(text, query, SpanStyle(background = accent.copy(alpha = 0.45f), fontWeight = FontWeight.Bold))
     }
     Text(annotated, color = color, style = style, modifier = modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** Round "+" that sits right after the note's tags. Opens the tag dialog. */
+@Composable
+fun TagAddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Ink.colors
+    Box(
+        modifier.size(32.dp).pressScale(onClick).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Add, "Add tag", tint = c.text, modifier = Modifier.size(18.dp)) }
+}
+
+/**
+ * Tag dialog of the editor: type a new tag at the top, and below it every tag that already exists.
+ * Tap an existing tag to add it to (or take it off) this note.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TagPickerDialog(
+    selected: List<String>,
+    all: List<Pair<String, Int>>,
+    onToggle: (String) -> Unit,
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = Ink.colors
+    var text by remember { mutableStateOf("") }
+    InkDialog(onDismiss) {
+        Text("Tags", color = c.text, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(4.dp))
+        Text("Create a new tag, or tap one you already use.", color = c.subText, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(14.dp))
+        TagInput(text, { if (it.length <= 30) text = it }, onAdd = { onCreate(text); text = "" })
+        Spacer(Modifier.height(18.dp))
+        if (all.isEmpty()) {
+            Text("No tags yet. Type one above.", color = c.subText, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text("Your tags", color = c.subText, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { (name, count) ->
+                    TagChip(name, count, active = selected.any { it.equals(name, ignoreCase = true) }, onClick = { onToggle(name) })
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        InkButton("Done", onDismiss, Modifier.fillMaxWidth())
+    }
 }

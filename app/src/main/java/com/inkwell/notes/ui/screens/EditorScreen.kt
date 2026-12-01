@@ -72,7 +72,8 @@ import com.inkwell.notes.ui.components.InkButton
 import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.InkSheet
 import com.inkwell.notes.ui.components.InkTextField
-import com.inkwell.notes.ui.components.TagInput
+import com.inkwell.notes.ui.components.TagAddButton
+import com.inkwell.notes.ui.components.TagPickerDialog
 import com.inkwell.notes.ui.components.TagPill
 import com.inkwell.notes.ui.components.SheetItem
 import com.inkwell.notes.ui.components.notebookIcon
@@ -108,7 +109,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var notebookSheet by remember { mutableStateOf(false) }
-    var tagInput by remember { mutableStateOf("") }
+    var tagDialog by remember { mutableStateOf(false) }
     var reading by rememberSaveable(noteId) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
@@ -135,10 +136,19 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
         }
     }
 
-    fun addTag() {
-        val t = tagInput.trim().trimStart('#')
-        if (t.isNotEmpty() && t !in note.tags) change { it.copy(tags = it.tags + t) }
-        tagInput = ""
+    /** Adds a tag by name. A name that already exists (any capitals) reuses the existing spelling. */
+    fun addTag(raw: String) {
+        val t = raw.trim().trimStart('#').trim()
+        if (t.isEmpty()) return
+        val known = store.tagCounts().firstOrNull { it.first.equals(t, ignoreCase = true) }?.first ?: t
+        if (note.tags.none { it.equals(known, ignoreCase = true) }) change { it.copy(tags = it.tags + known) }
+    }
+
+    fun toggleTag(name: String) {
+        change { n ->
+            if (n.tags.any { it.equals(name, ignoreCase = true) }) n.copy(tags = n.tags.filterNot { it.equals(name, ignoreCase = true) })
+            else n.copy(tags = n.tags + name)
+        }
     }
 
     fun focusBody(atEnd: Boolean) {
@@ -278,15 +288,15 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
                 )
             }
             item(key = "tags") {
-                Column(Modifier.padding(top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (note.tags.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            note.tags.forEach { tag ->
-                                TagPill(tag, onRemove = { change { it.copy(tags = it.tags - tag) } })
-                            }
-                        }
+                FlowRow(
+                    Modifier.padding(top = 10.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    note.tags.forEach { tag ->
+                        TagPill(tag, onRemove = { change { it.copy(tags = it.tags - tag) } })
                     }
-                    TagInput(tagInput, { if (it.length <= 30) tagInput = it }, onAdd = { addTag() })
+                    TagAddButton({ tagDialog = true })
                 }
             }
             editorBlocks(ctrl, EditorStyle(bodyStyle, store.spellcheck))
@@ -313,6 +323,17 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     }
     }
 
+    if (tagDialog) {
+        val counts = store.tagCounts().toMutableList()
+        note.tags.filter { t -> counts.none { it.first.equals(t, ignoreCase = true) } }.forEach { counts.add(it to 1) }
+        TagPickerDialog(
+            selected = note.tags,
+            all = counts.sortedBy { it.first.lowercase() },
+            onToggle = { toggleTag(it) },
+            onCreate = { addTag(it) },
+            onDismiss = { tagDialog = false },
+        )
+    }
     if (notebookSheet) {
         InkSheet("Notebook", onDismiss = { notebookSheet = false }) { closeThen ->
             SheetItem(Icons.Rounded.Close, "No notebook", { closeThen { change { it.copy(notebookId = null) } } })

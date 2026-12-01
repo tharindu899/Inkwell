@@ -99,8 +99,22 @@ fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
         when (b) {
             is TextBlock -> TextBlockRow(ctrl, b, numbers[b.id], style, placeholder = onlyEmpty)
             is DividerBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { DividerView(b) }
-            is ImageBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { ImageView(b) }
-            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { TableView(b) }
+            is ImageBlock -> BlockFrame(
+                { ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly,
+                actions = {
+                    SizeChip("S", b.width <= 200) { ctrl.replaceBlock(b.id, b.copy(width = 150)) }
+                    SizeChip("M", b.width in 201..500) { ctrl.replaceBlock(b.id, b.copy(width = 300)) }
+                    SizeChip("L", b.width > 500) { ctrl.replaceBlock(b.id, b.copy(width = 900)) }
+                },
+            ) { ImageView(b) }
+            is TableBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) {
+                TableView(
+                    b,
+                    editable = !ctrl.readOnly,
+                    onCell = { r, k, v -> ctrl.editTable(b.id, typing = true) { Ops.tableSetCell(it, r, k, v) } },
+                    onStructure = { f -> ctrl.editTable(b.id) { f(it) } },
+                )
+            }
             is RawBlock -> BlockFrame({ ctrl.deleteBlock(b.id) }, selected = ctrl.allSelected, readOnly = ctrl.readOnly) { RawView(b) }
         }
     }

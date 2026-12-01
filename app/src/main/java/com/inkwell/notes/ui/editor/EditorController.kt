@@ -9,6 +9,7 @@ import com.inkwell.notes.editor.Block
 import com.inkwell.notes.editor.Doc
 import com.inkwell.notes.editor.Kind
 import com.inkwell.notes.editor.Ops
+import com.inkwell.notes.editor.TableBlock
 
 /**
  * Holds the document being edited. All logic lives in [Ops]; this class only adds
@@ -164,6 +165,18 @@ class EditorController(
     }
 
     fun replaceBlock(id: Long, block: Block) = commit(Ops.replaceBlock(doc, id, block))
+
+    /** Table tool: real table when Markdown is on, Markdown text lines when it is off. */
+    fun insertTable(rows: Int, cols: Int) {
+        commit(Ops.insertTable(doc, rows, cols, markdownOn()))
+        pendingFocus = doc.sel.id
+    }
+
+    /** Edits one table (cell text, add / delete row or column). [typing] groups quick keystrokes into one undo step. */
+    fun editTable(id: Long, typing: Boolean = false, f: (TableBlock) -> TableBlock) {
+        if (readOnly) return
+        commit(Ops.tableEdit(doc, id, f), typing)
+    }
 
     fun undo() {
         if (undoStack.isEmpty()) return
