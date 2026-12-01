@@ -10,6 +10,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -75,6 +82,7 @@ import com.inkwell.notes.editor.Fmt
 import com.inkwell.notes.editor.ImageBlock
 import com.inkwell.notes.editor.Kind
 import com.inkwell.notes.editor.Mark
+import com.inkwell.notes.editor.Marks
 import com.inkwell.notes.editor.Ops
 import com.inkwell.notes.editor.RawBlock
 import com.inkwell.notes.editor.TableBlock
@@ -89,6 +97,22 @@ import com.inkwell.notes.ui.theme.Ink
 private const val Z = "\u200B"
 
 data class EditorStyle(val body: TextStyle, val spellcheck: Boolean)
+
+/** Called with the address of a link tapped in reading mode (web address or "#heading" anchor). */
+val LocalLinkHandler = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** The link under [pos] inside this text field, or null. Index 0 of the field is the hidden zero-width marker. */
+private fun linkAtPosition(layout: TextLayoutResult?, pos: Offset, b: TextBlock): String? {
+    val l = layout ?: return null
+    val len = l.layoutInput.text.length
+    if (len <= 1 || b.marks.none { it.fmt and Fmt.LINK != 0 }) return null
+    val off = l.getOffsetForPosition(pos)
+    for (idx in intArrayOf(off, off - 1)) {
+        if (idx < 1 || idx >= len) continue
+        if (l.getBoundingBox(idx).inflate(6f).contains(pos)) return Marks.linkAt(b.marks, idx - 1)
+    }
+    return null
+}
 
 /** Adds all blocks of the document to a LazyColumn. */
 fun LazyListScope.editorBlocks(ctrl: EditorController, style: EditorStyle) {
@@ -239,6 +263,17 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
     }
 
     val isCode = b.kind == Kind.Code
+    // Reading mode: a quick tap on a link opens it. Watches the tap first without consuming it, so selecting text still works.
+    val onLink = LocalLinkHandler.current
+    val linkTap = if (!ctrl.readOnly) Modifier else Modifier.pointerInput(b.marks, b.text) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(PointerEventPass.Initial)
+            if (up != null && up.uptimeMillis - down.uptimeMillis < 300 && (up.position - down.position).getDistance() < 30f) {
+                linkAtPosition(layout, up.position, b)?.let(onLink)
+            }
+        }
+    }
     // Centre the checkbox on the first text line (it used to sit a little too high).
     val checkTop = with(LocalDensity.current) {
         val lh = if (st.body.lineHeight.isSpecified) st.body.lineHeight.toDp() else (st.body.fontSize.value * 1.5f).sp.toDp()
@@ -289,6 +324,7 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(linkTap)
                     .focusRequester(focus)
                     .bringIntoViewRequester(bringIntoView)
                     .onFocusChanged { f ->

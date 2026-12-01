@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.SelectAll
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,6 +100,9 @@ fun EditorToolbar(
     ctrl: EditorController,
     markdownOn: Boolean,
     onToggleMarkdown: () -> Unit,
+    hiddenTools: List<String> = emptyList(),
+    onToolHidden: (id: String, hidden: Boolean) -> Unit = { _, _ -> },
+    onShowAllTools: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = Ink.colors
@@ -108,6 +114,7 @@ fun EditorToolbar(
     var linkDialog by remember { mutableStateOf(false) }
     var tableDialog by remember { mutableStateOf(false) }
     var drawingDialog by remember { mutableStateOf(false) }
+    var customizeDialog by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,6 +127,73 @@ fun EditorToolbar(
             }
         } else cur?.let { ctrl.focus(it.id) }
     }
+
+    // Every tool in groups. Tools the user switched off (customise button) are skipped; a divider only shows between groups that still have tools.
+    val groups: List<List<ToolItem>> = listOf(
+        buildList {
+            add(ToolItem("selectall", "Select all", Icons.Rounded.SelectAll, active = ctrl.allSelected) { ctrl.toggleSelectAll() })
+            if (ctrl.allSelected) {
+                add(ToolItem("copyall", "Copy all", Icons.Rounded.ContentCopy, hideable = false) { clipboard.setText(AnnotatedString(ctrl.plainText())) })
+                add(ToolItem("cutall", "Cut all", Icons.Rounded.ContentCut, hideable = false) {
+                    clipboard.setText(AnnotatedString(ctrl.plainText()))
+                    ctrl.deleteAll()
+                })
+            }
+        },
+        listOf(
+            ToolItem("undo", "Undo", Icons.Rounded.Undo, enabled = ctrl.canUndo) { ctrl.undo() },
+            ToolItem("redo", "Redo", Icons.Rounded.Redo, enabled = ctrl.canRedo) { ctrl.redo() },
+        ),
+        listOf(ToolItem("md", "Markdown shortcuts", text = "MD", active = markdownOn) { onToggleMarkdown() }),
+        listOf(
+            ToolItem("bold", "Bold", Icons.Rounded.FormatBold, active = fmt and Fmt.BOLD != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.BOLD) },
+            ToolItem("italic", "Italic", Icons.Rounded.FormatItalic, active = fmt and Fmt.ITALIC != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.ITALIC) },
+            ToolItem("underline", "Underline", Icons.Rounded.FormatUnderlined, active = fmt and Fmt.UNDERLINE != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.UNDERLINE) },
+            ToolItem("strike", "Strikethrough", Icons.Rounded.StrikethroughS, active = fmt and Fmt.STRIKE != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.STRIKE) },
+        ),
+        listOf(
+            ToolItem("h1", "Heading 1", text = "H1", active = kind == Kind.H1) { ctrl.toggleKind(Kind.H1) },
+            ToolItem("h2", "Heading 2", text = "H2", active = kind == Kind.H2) { ctrl.toggleKind(Kind.H2) },
+            ToolItem("h3", "Heading 3", text = "H3", active = kind == Kind.H3) { ctrl.toggleKind(Kind.H3) },
+            ToolItem("paragraph", "Paragraph", text = "¶", active = kind == Kind.Paragraph) {
+                if (kind != Kind.Paragraph && kind != null) ctrl.toggleKind(kind)
+            },
+        ),
+        listOf(
+            ToolItem("bullet", "Bullet list", Icons.Rounded.FormatListBulleted, active = kind == Kind.Bullet) { ctrl.toggleKind(Kind.Bullet) },
+            ToolItem("numbered", "Numbered list", Icons.Rounded.FormatListNumbered, active = kind == Kind.Numbered) { ctrl.toggleKind(Kind.Numbered) },
+            ToolItem("checklist", "Checklist", Icons.Rounded.Checklist, active = kind == Kind.Check) { ctrl.toggleKind(Kind.Check) },
+            ToolItem("quote", "Quote", Icons.Rounded.FormatQuote, active = kind == Kind.Quote) { ctrl.toggleKind(Kind.Quote) },
+        ),
+        listOf(
+            ToolItem("alignleft", "Align left", Icons.Rounded.FormatAlignLeft, active = cur?.align == Align.Left && !inCode, enabled = !inCode && kind?.isList != true) { ctrl.setAlign(Align.Left) },
+            ToolItem("aligncenter", "Align center", Icons.Rounded.FormatAlignCenter, active = cur?.align == Align.Center, enabled = !inCode && kind?.isList != true) { ctrl.setAlign(Align.Center) },
+            ToolItem("alignright", "Align right", Icons.Rounded.FormatAlignRight, active = cur?.align == Align.Right, enabled = !inCode && kind?.isList != true) { ctrl.setAlign(Align.Right) },
+            ToolItem("indent", "Indent", Icons.Rounded.FormatIndentIncrease, enabled = kind?.isList == true) { ctrl.indent(1) },
+            ToolItem("outdent", "Outdent", Icons.Rounded.FormatIndentDecrease, enabled = kind?.isList == true) { ctrl.indent(-1) },
+        ),
+        listOf(
+            ToolItem("highlight", "Highlight", Icons.Rounded.Highlight, active = fmt and Fmt.MARK != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.MARK) },
+            ToolItem("datetime", "Insert date and time", Icons.Rounded.Schedule, enabled = !inCode) {
+                ctrl.insertText(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()))
+            },
+            ToolItem("superscript", "Superscript", Icons.Rounded.Superscript, active = fmt and Fmt.SUP != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.SUP) },
+            ToolItem("subscript", "Subscript", Icons.Rounded.Subscript, active = fmt and Fmt.SUB != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.SUB) },
+        ),
+        listOf(
+            ToolItem("link", "Link", Icons.Rounded.Link, active = Ops.linkAtSelection(doc) != null, enabled = !inCode) { linkDialog = true },
+            ToolItem("divider", "Divider", Icons.Rounded.HorizontalRule) { ctrl.insertBlock(DividerBlock()) },
+            ToolItem("table", "Table", Icons.Rounded.TableChart) { tableDialog = true },
+            ToolItem("image", "Image", Icons.Rounded.Image) {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            ToolItem("drawing", "Drawing", Icons.Rounded.Brush) { drawingDialog = true },
+            ToolItem("code", "Inline code", Icons.Rounded.Code, active = fmt and Fmt.CODE != 0, enabled = !inCode) { ctrl.toggleFmt(Fmt.CODE) },
+            ToolItem("codeblock", "Code block", Icons.Rounded.Terminal, active = inCode) { ctrl.toggleKind(Kind.Code) },
+            ToolItem("clear", "Clear formatting", Icons.Rounded.FormatClear, enabled = !inCode) { ctrl.clearFormat() },
+        ),
+    )
+    val visibleGroups = groups.map { g -> g.filter { !it.hideable || it.id !in hiddenTools } }.filter { it.isNotEmpty() }
 
     // Floating dock: a rounded pill with a soft shadow that hovers above the keyboard / nav bar,
     // matching the bottom navigation pill used on the other screens.
@@ -142,63 +216,27 @@ fun EditorToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Tool(Icons.Rounded.SelectAll, "Select all", active = ctrl.allSelected) { ctrl.toggleSelectAll() }
-            if (ctrl.allSelected) {
-                Tool(Icons.Rounded.ContentCopy, "Copy all") { clipboard.setText(AnnotatedString(ctrl.plainText())) }
-                Tool(Icons.Rounded.ContentCut, "Cut all") {
-                    clipboard.setText(AnnotatedString(ctrl.plainText()))
-                    ctrl.deleteAll()
+            visibleGroups.forEachIndexed { gi, g ->
+                if (gi > 0) Sep()
+                g.forEach { t ->
+                    if (t.text != null) TextTool(t.text, t.label, t.active, t.onClick)
+                    else Tool(t.icon!!, t.label, t.active, t.enabled, t.onClick)
                 }
             }
-            Sep()
-            Tool(Icons.Rounded.Undo, "Undo", enabled = ctrl.canUndo) { ctrl.undo() }
-            Tool(Icons.Rounded.Redo, "Redo", enabled = ctrl.canRedo) { ctrl.redo() }
-            Sep()
-            TextTool("MD", "Markdown shortcuts", active = markdownOn) { onToggleMarkdown() }
-            Sep()
-            Tool(Icons.Rounded.FormatBold, "Bold", fmt and Fmt.BOLD != 0, !inCode) { ctrl.toggleFmt(Fmt.BOLD) }
-            Tool(Icons.Rounded.FormatItalic, "Italic", fmt and Fmt.ITALIC != 0, !inCode) { ctrl.toggleFmt(Fmt.ITALIC) }
-            Tool(Icons.Rounded.FormatUnderlined, "Underline", fmt and Fmt.UNDERLINE != 0, !inCode) { ctrl.toggleFmt(Fmt.UNDERLINE) }
-            Tool(Icons.Rounded.StrikethroughS, "Strikethrough", fmt and Fmt.STRIKE != 0, !inCode) { ctrl.toggleFmt(Fmt.STRIKE) }
-            Sep()
-            TextTool("H1", "Heading 1", active = kind == Kind.H1) { ctrl.toggleKind(Kind.H1) }
-            TextTool("H2", "Heading 2", active = kind == Kind.H2) { ctrl.toggleKind(Kind.H2) }
-            TextTool("H3", "Heading 3", active = kind == Kind.H3) { ctrl.toggleKind(Kind.H3) }
-            TextTool("¶", "Paragraph", active = kind == Kind.Paragraph) {
-                if (kind != Kind.Paragraph && kind != null) ctrl.toggleKind(kind)
-            }
-            Sep()
-            Tool(Icons.Rounded.FormatListBulleted, "Bullet list", kind == Kind.Bullet) { ctrl.toggleKind(Kind.Bullet) }
-            Tool(Icons.Rounded.FormatListNumbered, "Numbered list", kind == Kind.Numbered) { ctrl.toggleKind(Kind.Numbered) }
-            Tool(Icons.Rounded.Checklist, "Checklist", kind == Kind.Check) { ctrl.toggleKind(Kind.Check) }
-            Tool(Icons.Rounded.FormatQuote, "Quote", kind == Kind.Quote) { ctrl.toggleKind(Kind.Quote) }
-            Sep()
-            Tool(Icons.Rounded.FormatAlignLeft, "Align left", cur?.align == Align.Left && !inCode, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Left) }
-            Tool(Icons.Rounded.FormatAlignCenter, "Align center", cur?.align == Align.Center, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Center) }
-            Tool(Icons.Rounded.FormatAlignRight, "Align right", cur?.align == Align.Right, !inCode && kind?.isList != true) { ctrl.setAlign(Align.Right) }
-            Tool(Icons.Rounded.FormatIndentIncrease, "Indent", enabled = kind?.isList == true) { ctrl.indent(1) }
-            Tool(Icons.Rounded.FormatIndentDecrease, "Outdent", enabled = kind?.isList == true) { ctrl.indent(-1) }
-            Sep()
-            Tool(Icons.Rounded.Highlight, "Highlight", fmt and Fmt.MARK != 0, !inCode) { ctrl.toggleFmt(Fmt.MARK) }
-            Tool(Icons.Rounded.Schedule, "Insert date and time", enabled = !inCode) {
-                ctrl.insertText(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()))
-            }
-            Tool(Icons.Rounded.Superscript, "Superscript", fmt and Fmt.SUP != 0, !inCode) { ctrl.toggleFmt(Fmt.SUP) }
-            Tool(Icons.Rounded.Subscript, "Subscript", fmt and Fmt.SUB != 0, !inCode) { ctrl.toggleFmt(Fmt.SUB) }
-            Sep()
-            Tool(Icons.Rounded.Link, "Link", Ops.linkAtSelection(doc) != null, !inCode) { linkDialog = true }
-            Tool(Icons.Rounded.HorizontalRule, "Divider") { ctrl.insertBlock(DividerBlock()) }
-            Tool(Icons.Rounded.TableChart, "Insert table") { tableDialog = true }
-            Tool(Icons.Rounded.Image, "Insert image") {
-                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-            Tool(Icons.Rounded.Brush, "Drawing") { drawingDialog = true }
-            Tool(Icons.Rounded.Code, "Inline code", fmt and Fmt.CODE != 0, !inCode) { ctrl.toggleFmt(Fmt.CODE) }
-            Tool(Icons.Rounded.Terminal, "Code block", inCode) { ctrl.toggleKind(Kind.Code) }
-            Tool(Icons.Rounded.FormatClear, "Clear formatting", enabled = !inCode) { ctrl.clearFormat() }
+            if (visibleGroups.isNotEmpty()) Sep()
+            Tool(Icons.Rounded.Tune, "Customize toolbar") { customizeDialog = true }
         }
     }
 
+    if (customizeDialog) {
+        ToolbarCustomizeDialog(
+            groups = groups.map { g -> g.filter { it.hideable } }.filter { it.isNotEmpty() },
+            hidden = hiddenTools,
+            onToggle = onToolHidden,
+            onShowAll = onShowAllTools,
+            onDismiss = { customizeDialog = false; cur?.let { ctrl.focus(it.id) } },
+        )
+    }
     if (tableDialog) {
         InsertTableDialog(
             onInsert = { r, k -> tableDialog = false; ctrl.insertTable(r, k) },
@@ -274,6 +312,66 @@ private fun LinkDialog(initial: String, onApply: (String) -> Unit, onDismiss: ()
             if (initial.isNotEmpty()) InkButton("Remove", { onApply("") }, Modifier.weight(1f), InkButtonStyle.Ghost)
             else InkButton("Cancel", onDismiss, Modifier.weight(1f), InkButtonStyle.Ghost)
             InkButton("Apply", { onApply(url) }, Modifier.weight(1f))
+        }
+    }
+}
+
+/** One tool of the bar. [id] is what the customise dialog stores; [text] (instead of [icon]) draws a label such as "H1". */
+private class ToolItem(
+    val id: String,
+    val label: String,
+    val icon: ImageVector? = null,
+    val text: String? = null,
+    val active: Boolean = false,
+    val enabled: Boolean = true,
+    val hideable: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/** Lets the user switch off the tools they never use. Switched-off tools disappear from the bar; "Show all" brings them back. */
+@Composable
+private fun ToolbarCustomizeDialog(
+    groups: List<List<ToolItem>>,
+    hidden: List<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onShowAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = Ink.colors
+    InkDialog(onDismiss) {
+        Text("Customize toolbar", color = c.text, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(4.dp))
+        Text("Switch off the tools you do not use. They can be switched back on here any time.", color = c.subText, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(10.dp))
+        groups.forEachIndexed { gi, g ->
+            if (gi > 0) Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(c.border))
+            g.forEach { t ->
+                val on = t.id !in hidden
+                Row(
+                    Modifier.fillMaxWidth().pressScale { onToggle(t.id, on) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(c.bg), contentAlignment = Alignment.Center) {
+                        if (t.text != null) Text(t.text, color = c.text, style = MaterialTheme.typography.labelLarge)
+                        else Icon(t.icon!!, null, tint = c.text, modifier = Modifier.size(20.dp))
+                    }
+                    Text(t.label, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = on,
+                        onCheckedChange = { onToggle(t.id, on) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onAccent, checkedTrackColor = c.accent,
+                            uncheckedThumbColor = c.subText, uncheckedTrackColor = c.bg, uncheckedBorderColor = c.border,
+                        ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InkButton("Show all", onShowAll, Modifier.weight(1f), InkButtonStyle.Ghost)
+            InkButton("Done", onDismiss, Modifier.weight(1f))
         }
     }
 }

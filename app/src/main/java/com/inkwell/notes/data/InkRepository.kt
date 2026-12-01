@@ -23,6 +23,8 @@ data class AppSettings(
     val serifBody: Boolean = false,
     val searches: List<String> = emptyList(),
     val user: UserProfile? = null,
+    /** Ids of editor toolbar tools the user switched off. */
+    val hiddenTools: List<String> = emptyList(),
 )
 
 /**
@@ -72,6 +74,9 @@ class InkRepository(context: Context) {
             serifBody = prefs.getBoolean("serifBody", false),
             searches = searches,
             user = user,
+            hiddenTools = prefs.getString("hiddenTools", null)?.let {
+                try { JSONArray(it).let { a -> List(a.length()) { i -> a.optString(i) } } } catch (e: Exception) { emptyList() }
+            } ?: emptyList(),
         )
     }
 
@@ -86,6 +91,7 @@ class InkRepository(context: Context) {
             .putBoolean("markdownMode", s.markdownMode)
             .putBoolean("serifBody", s.serifBody)
             .putString("iw_searches", JSONArray(s.searches).toString())
+            .putString("hiddenTools", JSONArray(s.hiddenTools).toString())
             .apply {
                 if (s.user == null) remove("iw_profile")
                 else putString(

@@ -36,6 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.CompositionLocalProvider
+import com.inkwell.notes.editor.Kind
+import com.inkwell.notes.editor.isHeading
+import com.inkwell.notes.ui.editor.LocalLinkHandler
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.WindowInsets
@@ -214,17 +221,35 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     if (reading) {
         // The same note, shown as formatted Markdown. Built fresh each time, so nothing in the saved note changes.
         val readCtrl = remember { EditorController(Ops.markdownAll(ctrl.doc), readOnly = true, convert = false) { true } }
-        ProvideEditorTextToolbar(readCtrl) {
-            LazyColumn(
-                Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.displayCutout),
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 80.dp),
-            ) {
-                if (note.title.isNotBlank()) {
-                    item(key = "readTitle") {
-                        Text(note.title, color = c.text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 14.dp))
+        val uriHandler = LocalUriHandler.current
+        val readScope = rememberCoroutineScope()
+        val readList = rememberLazyListState()
+        val hasTitle = note.title.isNotBlank()
+        // "#heading" links (a README's table of contents) scroll to that heading; other links open in the browser / mail app.
+        val openLink: (String) -> Unit = { url ->
+            if (url.startsWith("#")) {
+                val target = try { java.net.URLDecoder.decode(url.removePrefix("#"), "UTF-8") } catch (e: Exception) { url.removePrefix("#") }.lowercase()
+                val at = readCtrl.doc.blocks.indexOfFirst { it is TextBlock && it.kind.isHeading && headingSlug(it.text) == target }
+                if (at >= 0) readScope.launch { readList.animateScrollToItem(at + if (hasTitle) 1 else 0) }
+            } else {
+                val u = if (url.startsWith("www.")) "https://$url" else url
+                try { uriHandler.openUri(u) } catch (e: Exception) { }
+            }
+        }
+        CompositionLocalProvider(LocalLinkHandler provides openLink) {
+            ProvideEditorTextToolbar(readCtrl) {
+                LazyColumn(
+                    Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.displayCutout),
+                    state = readList,
+                    contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 80.dp),
+                ) {
+                    if (hasTitle) {
+                        item(key = "readTitle") {
+                            Text(note.title, color = c.text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 14.dp))
+                        }
                     }
+                    editorBlocks(readCtrl, EditorStyle(bodyStyle, false))
                 }
-                editorBlocks(readCtrl, EditorStyle(bodyStyle, false))
             }
         }
         return
@@ -319,7 +344,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             val on = !store.markdownMode
             store.setPref("markdownMode", on)
             if (on) ctrl.applyMarkdownToAll() else ctrl.showAsPlainText()
-        })
+        }, hiddenTools = store.hiddenTools, onToolHidden = { id, h -> store.setToolHidden(id, h) }, onShowAllTools = { store.showAllTools() })
     }
     }
 
@@ -363,6 +388,16 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
             onConfirm = { confirmDiscard = false; onBack() },
             onDismiss = { confirmDiscard = false },
         )
+    }
+}
+
+/** GitHub-style anchor of a heading: lower case, spaces become "-", emoji and punctuation are dropped ("✨ Highlights" -> "-highlights"). */
+private fun headingSlug(text: String): String = buildString {
+    for (ch in text.trim().lowercase()) {
+        when {
+            ch.isLetterOrDigit() || ch == '-' || ch == '_' -> append(ch)
+            ch == ' ' -> append('-')
+        }
     }
 }
 

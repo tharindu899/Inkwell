@@ -61,6 +61,8 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
     var autosave by mutableStateOf(true)
     var markdownMode by mutableStateOf(true)
     var serifBody by mutableStateOf(false)
+    /** Editor toolbar tools the user turned off (see the toolbar's customise button). */
+    var hiddenTools by mutableStateOf<List<String>>(emptyList())
 
     var user by mutableStateOf<UserProfile?>(null)
     var signingIn by mutableStateOf(false)
@@ -85,13 +87,14 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         themeMode = s.theme; fontSize = s.fontSize; sort = s.sort; notebookSort = s.notebookSort
         spellcheck = s.spellcheck; autosave = s.autosave; markdownMode = s.markdownMode; serifBody = s.serifBody
         recentSearches.addAll(s.searches)
+        hiddenTools = s.hiddenTools
         user = s.user
     }
 
     // ── Saving to disk ──
     private fun currentSettings() = AppSettings(
         themeMode, fontSize, sort, notebookSort, spellcheck, autosave, markdownMode, serifBody,
-        recentSearches.toList(), user,
+        recentSearches.toList(), user, hiddenTools,
     )
 
     /** Call once from the root composable (LaunchedEffect). Saves shortly after every change. */
@@ -248,6 +251,12 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
             "serifBody" -> serifBody = value
         }
     }
+
+    fun setToolHidden(id: String, hidden: Boolean) {
+        hiddenTools = if (hidden) (hiddenTools + id).distinct() else hiddenTools - id
+    }
+
+    fun showAllTools() { hiddenTools = emptyList() }
 
     // ── Google account ──
     suspend fun signIn() {
@@ -409,6 +418,7 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         themeMode = ThemeMode.Dark
         fontSize = FontSize.Medium
         spellcheck = true; autosave = true; markdownMode = true; serifBody = false
+        hiddenTools = emptyList()
         lastBackup = null
         user = null
     }
