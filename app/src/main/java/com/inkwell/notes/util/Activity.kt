@@ -7,12 +7,17 @@ import java.time.ZoneId
 
 private fun Long.toDay(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
-/** 98 levels (0..4), oldest first = 14 weeks x 7 days. Same buckets as the web activity grid. */
+/** The activity grid has 3 rows; 30 columns x 3 rows = the last 90 days. */
+const val ACTIVITY_ROWS = 3
+const val ACTIVITY_COLS = 30
+const val ACTIVITY_DAYS = ACTIVITY_ROWS * ACTIVITY_COLS
+
+/** [ACTIVITY_DAYS] levels (0..4), oldest first. Same buckets as the web activity grid. */
 fun activityLevels(notes: List<Note>, today: LocalDate = LocalDate.now()): List<Int> {
     val counts = notes.groupingBy { (if (it.updatedAt > 0) it.updatedAt else it.createdAt).toDay() }.eachCount()
     val max = (counts.values.maxOrNull() ?: 1).coerceAtLeast(1)
-    return List(98) { i ->
-        val v = counts[today.minusDays((97 - i).toLong())] ?: 0
+    return List(ACTIVITY_DAYS) { i ->
+        val v = counts[today.minusDays((ACTIVITY_DAYS - 1 - i).toLong())] ?: 0
         val r = v.toFloat() / max
         when {
             v == 0 -> 0

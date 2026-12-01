@@ -55,7 +55,10 @@ import com.inkwell.notes.ui.components.InkChip
 import com.inkwell.notes.ui.components.InkSearchField
 import com.inkwell.notes.ui.components.InkTopBar
 import com.inkwell.notes.ui.components.notebookIcon
+import com.inkwell.notes.ui.components.SelectionOverlay
 import com.inkwell.notes.ui.components.pressScale
+import com.inkwell.notes.ui.components.pressScaleLong
+import com.inkwell.notes.ui.components.rememberNoteSelection
 import com.inkwell.notes.ui.components.staggeredEntrance
 import com.inkwell.notes.ui.theme.Ink
 import com.inkwell.notes.util.formatRelative
@@ -72,6 +75,7 @@ fun SearchScreen(
     onSubmit: (String) -> Unit,
     onClearRecents: () -> Unit,
     onOpenNote: (String) -> Unit,
+    onDeleteNotes: (Set<String>) -> Unit,
     onBack: () -> Unit,
 ) {
     val c = Ink.colors
@@ -92,7 +96,9 @@ fun SearchScreen(
     }
 
     val results: List<Note>? = if (query.isBlank()) null else search(query, mode, notebookFilter)
+    val sel = rememberNoteSelection()
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding()) {
         InkTopBar("Search", Modifier.padding(horizontal = 18.dp), onBack = onBack)
         InkSearchField(
@@ -179,11 +185,16 @@ fun SearchScreen(
                         }
                     }
                     itemsIndexed(list, key = { _, n -> n.id }) { i, n ->
-                        SearchResultCard(n, notebookOf(n.notebookId), query, { onOpenNote(n.id) }, Modifier.animateItem().staggeredEntrance(i))
+                        SearchResultCard(
+                            n, notebookOf(n.notebookId), query, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.animateItem().staggeredEntrance(i),
+                            selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
+                        )
                     }
                 }
             }
         }
+    }
+    SelectionOverlay(sel, results.orEmpty().map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -221,11 +232,17 @@ private fun NotebookFilterChip(nb: Notebook, selected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun SearchResultCard(note: Note, notebook: Notebook?, query: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchResultCard(
+    note: Note, notebook: Notebook?, query: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    selected: Boolean = false, onLongClick: (() -> Unit)? = null,
+) {
     val c = Ink.colors
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.fillMaxWidth().pressScale(onClick).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(16.dp),
+        modifier.fillMaxWidth()
+            .then(if (onLongClick != null) Modifier.pressScaleLong(onClick, onLongClick) else Modifier.pressScale(onClick))
+            .clip(shape).background(if (selected) c.accent.copy(alpha = 0.16f) else c.surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.border, shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         HighlightedText(note.title.ifBlank { "Untitled" }, query, c.text, MaterialTheme.typography.titleMedium, maxLines = 1)

@@ -30,22 +30,28 @@ import com.inkwell.notes.util.stripHtml
 
 /** Full-width note row used in Notebook detail (and later Tags / Search results). */
 @Composable
-fun NoteListItem(note: Note, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NoteListItem(
+    note: Note,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     val c = Ink.colors
     val p = pastelFor(note)
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .pressScale(onClick)
+            .then(if (onLongClick != null) Modifier.pressScaleLong(onClick, onLongClick) else Modifier.pressScale(onClick))
             .clip(shape)
-            .background(c.surface)
-            .border(1.dp, c.border, shape)
+            .background(if (selected) c.accent.copy(alpha = 0.16f) else c.surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.border, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(p.body))
+            if (selected) SelectCheck(size = 20) else Box(Modifier.size(10.dp).clip(CircleShape).background(p.body))
             Text(
                 note.title.ifBlank { "Untitled" },
                 color = c.text,

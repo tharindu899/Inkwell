@@ -147,6 +147,7 @@ private fun MainShell(store: InkStore) {
                         sort = store.sort,
                         onSort = { store.sort = it },
                         onOpenNote = { nav.navigate(Routes.note(it)) },
+                        onDeleteNotes = { store.deleteNotes(it) },
                         onProfile = { nav.navigate(Routes.Profile) },
                         onSearch = { nav.navigate(Routes.Search) },
                         onSettings = { nav.navigate(Routes.Settings) },
@@ -166,6 +167,7 @@ private fun MainShell(store: InkStore) {
                         allNotes = store.sortedNotes(),
                         tags = store.tagCounts(),
                         onOpenNote = { nav.navigate(Routes.note(it)) },
+                        onDeleteNotes = { store.deleteNotes(it) },
                         onSearch = { nav.navigate(Routes.Search) },
                         onNewNote = { nav.navigate(Routes.newNote()) },
                         onNewNotebook = {
@@ -212,6 +214,7 @@ private fun MainShell(store: InkStore) {
                             onSort = { store.sort = it },
                             onBack = { nav.popBackStack() },
                             onOpenNote = { nav.navigate(Routes.note(it)) },
+                            onDeleteNotes = { store.deleteNotes(it) },
                             onNewNote = { nav.navigate(Routes.newNote(nb.id)) },
                             onAllNotebooks = { nav.popBackStack(Routes.Notebooks, inclusive = false) },
                             onSearch = { nav.navigate(Routes.Search) },
@@ -231,6 +234,7 @@ private fun MainShell(store: InkStore) {
                         onSubmit = { store.addSearch(it) },
                         onClearRecents = { store.clearSearches() },
                         onOpenNote = { nav.navigate(Routes.note(it)) },
+                        onDeleteNotes = { store.deleteNotes(it) },
                         onBack = { nav.popBackStack() },
                     )
                 }

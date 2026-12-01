@@ -67,14 +67,27 @@ fun PastelCard(
     pastel: Pastel,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val base = if (onClick != null) modifier.pressScale(onClick) else modifier
-    Column(
-        base.clip(RoundedCornerShape(26.dp)).background(pastel.container).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        content = content,
-    )
+    val shape = RoundedCornerShape(26.dp)
+    val base = when {
+        onClick != null && onLongClick != null -> modifier.pressScaleLong(onClick, onLongClick)
+        onClick != null -> modifier.pressScale(onClick)
+        else -> modifier
+    }
+    Box(base.clip(shape)) {
+        Column(
+            Modifier.fillMaxWidth().background(pastel.container).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
+        if (selected) {
+            Box(Modifier.matchParentSize().background(Ink.colors.accent.copy(alpha = 0.18f)).border(3.dp, Ink.colors.accent, shape))
+            SelectCheck(Modifier.align(Alignment.TopEnd).padding(10.dp))
+        }
+    }
 }
 
 /** Small stat tile. The number counts up when it first shows. */

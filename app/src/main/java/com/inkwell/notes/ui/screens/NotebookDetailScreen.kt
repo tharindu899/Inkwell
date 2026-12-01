@@ -50,6 +50,8 @@ import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.InkSheet
 import com.inkwell.notes.ui.components.InkTopBar
 import com.inkwell.notes.ui.components.NoteListItem
+import com.inkwell.notes.ui.components.SelectionOverlay
+import com.inkwell.notes.ui.components.rememberNoteSelection
 import com.inkwell.notes.ui.components.SheetItem
 import com.inkwell.notes.ui.components.notebookIcon
 import com.inkwell.notes.ui.components.staggeredEntrance
@@ -64,6 +66,7 @@ fun NotebookDetailScreen(
     onSort: (SortOrder) -> Unit,
     onBack: () -> Unit,
     onOpenNote: (String) -> Unit,
+    onDeleteNotes: (Set<String>) -> Unit,
     onNewNote: () -> Unit,
     onAllNotebooks: () -> Unit,
     onSearch: () -> Unit,
@@ -74,6 +77,7 @@ fun NotebookDetailScreen(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var sheetOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val sel = rememberNoteSelection()
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -102,15 +106,21 @@ fun NotebookDetailScreen(
                     }
                 }
                 itemsIndexed(notes, key = { _, n -> n.id }) { i, n ->
-                    NoteListItem(n, { onOpenNote(n.id) }, Modifier.animateItem().staggeredEntrance(i + 2))
+                    NoteListItem(
+                        n, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.animateItem().staggeredEntrance(i + 2),
+                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
+                    )
                 }
             }
         }
 
-        InkFabButton(
-            Icons.Rounded.Add, "New note in notebook", onNewNote,
-            Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
-        )
+        if (!sel.active) {
+            InkFabButton(
+                Icons.Rounded.Add, "New note in notebook", onNewNote,
+                Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
+            )
+        }
+        SelectionOverlay(sel, notes.map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
     }
 
     if (sheetOpen) {

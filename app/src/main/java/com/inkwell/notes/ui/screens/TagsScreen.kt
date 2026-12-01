@@ -50,6 +50,8 @@ import com.inkwell.notes.ui.components.InkFab
 import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.InkTopBar
 import com.inkwell.notes.ui.components.NoteListItem
+import com.inkwell.notes.ui.components.SelectionOverlay
+import com.inkwell.notes.ui.components.rememberNoteSelection
 import com.inkwell.notes.ui.components.SectionHeader
 import com.inkwell.notes.ui.components.TagCard
 import com.inkwell.notes.ui.components.TagPill
@@ -63,6 +65,7 @@ fun TagsScreen(
     allNotes: List<Note>,
     tags: List<Pair<String, Int>>,
     onOpenNote: (String) -> Unit,
+    onDeleteNotes: (Set<String>) -> Unit,
     onSearch: () -> Unit,
     onNewNote: () -> Unit,
     onNewNotebook: () -> Unit,
@@ -72,6 +75,7 @@ fun TagsScreen(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var activeTag by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = activeTag?.let { t -> allNotes.filter { t in it.tags } } ?: allNotes
+    val sel = rememberNoteSelection()
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -124,18 +128,24 @@ fun TagsScreen(
                     }
                 }
                 itemsIndexed(shown, key = { _, n -> n.id }) { i, n ->
-                    NoteListItem(n, { onOpenNote(n.id) }, Modifier.animateItem().staggeredEntrance(i + 3))
+                    NoteListItem(
+                        n, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.animateItem().staggeredEntrance(i + 3),
+                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
+                    )
                 }
             }
         }
 
-        InkFab(
-            onNewNote = onNewNote,
-            onNewNotebook = onNewNotebook,
-            onCreateTag = onCreateTag,
-            onSearch = onSearch,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
-        )
+        if (!sel.active) {
+            InkFab(
+                onNewNote = onNewNote,
+                onNewNotebook = onNewNotebook,
+                onCreateTag = onCreateTag,
+                onSearch = onSearch,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
+            )
+        }
+        SelectionOverlay(sel, shown.map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 

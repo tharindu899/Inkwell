@@ -43,6 +43,8 @@ import com.inkwell.notes.ui.components.InkChip
 import com.inkwell.notes.ui.components.InkFab
 import com.inkwell.notes.ui.components.InkIconButton
 import com.inkwell.notes.ui.components.PastelCard
+import com.inkwell.notes.ui.components.SelectionOverlay
+import com.inkwell.notes.ui.components.rememberNoteSelection
 import com.inkwell.notes.ui.components.SectionLabel
 import com.inkwell.notes.ui.components.StatCard
 import com.inkwell.notes.ui.components.pastelFor
@@ -62,6 +64,7 @@ fun HomeScreen(
     sort: SortOrder,
     onSort: (SortOrder) -> Unit,
     onOpenNote: (String) -> Unit,
+    onDeleteNotes: (Set<String>) -> Unit,
     onProfile: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -76,6 +79,7 @@ fun HomeScreen(
     val others = notes.filter { !it.pinned }
     val words = notes.sumOf { it.wordCount }
     val full = StaggeredGridItemSpan.FullLine
+    val sel = rememberNoteSelection()
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyVerticalStaggeredGrid(
@@ -103,27 +107,39 @@ fun HomeScreen(
                 item(key = "pinnedLabel", span = full) { SectionLabel("Pinned", Modifier.padding(top = 6.dp)) }
                 pinned.firstOrNull()?.let { first ->
                     item(key = "wide-${first.id}", span = full) {
-                        WideNoteCard(first, pastelFor(first), { onOpenNote(first.id) }, Modifier.staggeredEntrance(3))
+                        WideNoteCard(
+                            first, pastelFor(first), { sel.click(first.id) { onOpenNote(first.id) } }, Modifier.staggeredEntrance(3),
+                            selected = first.id in sel, onLongClick = { sel.longPress(first.id) },
+                        )
                     }
                 }
                 itemsIndexed(pinned.drop(1), key = { _, n -> n.id }) { i, n ->
-                    NoteCard(n, pastelFor(n), 3 + (i % 2) * 2, { onOpenNote(n.id) }, Modifier.staggeredEntrance(4 + i))
+                    NoteCard(
+                        n, pastelFor(n), 3 + (i % 2) * 2, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.staggeredEntrance(4 + i),
+                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
+                    )
                 }
             }
             if (others.isNotEmpty()) {
                 item(key = "recentLabel", span = full) { SectionLabel("Recent", Modifier.padding(top = 6.dp)) }
                 itemsIndexed(others, key = { _, n -> n.id }) { i, n ->
-                    NoteCard(n, pastelFor(n), 2 + (i % 3) * 2, { onOpenNote(n.id) }, Modifier.staggeredEntrance(5 + i))
+                    NoteCard(
+                        n, pastelFor(n), 2 + (i % 3) * 2, { sel.click(n.id) { onOpenNote(n.id) } }, Modifier.staggeredEntrance(5 + i),
+                        selected = n.id in sel, onLongClick = { sel.longPress(n.id) },
+                    )
                 }
             }
         }
-        InkFab(
-            onNewNote = onNewNote,
-            onNewNotebook = onNewNotebook,
-            onCreateTag = onCreateTag,
-            onSearch = onSearch,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
-        )
+        if (!sel.active) {
+            InkFab(
+                onNewNote = onNewNote,
+                onNewNotebook = onNewNotebook,
+                onCreateTag = onCreateTag,
+                onSearch = onSearch,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom + 106.dp),
+            )
+        }
+        SelectionOverlay(sel, notes.map { it.id }, onDeleteNotes, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -137,7 +153,7 @@ private fun ActivityCard(levels: List<Int>, modifier: Modifier = Modifier) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Activity", color = c.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text("14 weeks", color = c.subText, style = MaterialTheme.typography.labelMedium)
+            Text("90 days", color = c.subText, style = MaterialTheme.typography.labelMedium)
         }
         ActivityGrid(levels)
     }
@@ -164,8 +180,11 @@ private fun HomeTopBar(name: String, onProfile: () -> Unit, onSearch: () -> Unit
 }
 
 @Composable
-private fun WideNoteCard(note: Note, pastel: Pastel, onClick: () -> Unit, modifier: Modifier) {
-    PastelCard(pastel, modifier.fillMaxWidth(), onClick) {
+private fun WideNoteCard(
+    note: Note, pastel: Pastel, onClick: () -> Unit, modifier: Modifier,
+    selected: Boolean = false, onLongClick: (() -> Unit)? = null,
+) {
+    PastelCard(pastel, modifier.fillMaxWidth(), onClick, onLongClick, selected) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Rounded.PushPin, null, tint = pastel.body, modifier = Modifier.size(14.dp))
             Text("PINNED", color = pastel.body, style = MaterialTheme.typography.labelSmall)
@@ -177,8 +196,11 @@ private fun WideNoteCard(note: Note, pastel: Pastel, onClick: () -> Unit, modifi
 }
 
 @Composable
-private fun NoteCard(note: Note, pastel: Pastel, lines: Int, onClick: () -> Unit, modifier: Modifier) {
-    PastelCard(pastel, modifier.fillMaxWidth(), onClick) {
+private fun NoteCard(
+    note: Note, pastel: Pastel, lines: Int, onClick: () -> Unit, modifier: Modifier,
+    selected: Boolean = false, onLongClick: (() -> Unit)? = null,
+) {
+    PastelCard(pastel, modifier.fillMaxWidth(), onClick, onLongClick, selected) {
         Text(note.title.ifBlank { "Untitled" }, color = pastel.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(note.content.stripHtml(), color = pastel.body, style = MaterialTheme.typography.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
         Text(formatRelative(note.updatedAt), color = pastel.body, style = MaterialTheme.typography.labelMedium)

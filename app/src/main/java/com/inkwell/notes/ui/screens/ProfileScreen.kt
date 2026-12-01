@@ -113,7 +113,7 @@ fun ProfileScreen(
                     Modifier.fillMaxWidth().staggeredEntrance(3).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Notes written — last 14 weeks", color = c.subText, style = MaterialTheme.typography.labelMedium)
+                    Text("Notes written — last 90 days", color = c.subText, style = MaterialTheme.typography.labelMedium)
                     ActivityGrid(levels)
                 }
             }

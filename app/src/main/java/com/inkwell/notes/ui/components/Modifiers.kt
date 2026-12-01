@@ -5,7 +5,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,21 @@ fun Modifier.pressScale(onClick: () -> Unit): Modifier = composed {
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
+
+/** Same springy press as [pressScale], plus a long-press action. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.pressScaleLong(onClick: () -> Unit, onLongClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "pressScaleLong",
+    )
+    this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .combinedClickable(interactionSource = interaction, indication = null, onLongClick = onLongClick, onClick = onClick)
 }
 
 /** Fade + rise-in when an item first appears; `index` adds a small delay so lists cascade. */

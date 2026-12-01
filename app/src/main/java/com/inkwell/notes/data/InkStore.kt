@@ -149,6 +149,13 @@ class InkStore(private val repo: InkRepository, private val auth: AuthProvider) 
         toast.show("Note deleted")
     }
 
+    /** Deletes several notes at once (selection mode). */
+    fun deleteNotes(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        notes.removeAll { it.id in ids }
+        toast.show(if (ids.size == 1) "Note deleted" else "${ids.size} notes deleted")
+    }
+
     fun togglePin(id: String) {
         val i = notes.indexOfFirst { it.id == id }
         if (i < 0) return
