@@ -226,7 +226,6 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                 composable(Routes.Notebooks) {
                     NotebooksScreen(
                         notebooks = store.sortedNotebooks(),
-                        totalCount = store.notebooks.size,
                         noteCount = { store.noteCount(it) },
                         sort = store.notebookSort,
                         onSort = { store.notebookSort = it },

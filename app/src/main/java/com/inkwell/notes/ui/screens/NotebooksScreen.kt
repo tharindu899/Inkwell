@@ -82,7 +82,6 @@ import com.inkwell.notes.util.parseHex
 @Composable
 fun NotebooksScreen(
     notebooks: List<Notebook>,
-    totalCount: Int,
     noteCount: (String) -> Int,
     sort: NotebookSort,
     onSort: (NotebookSort) -> Unit,
@@ -130,9 +129,6 @@ fun NotebooksScreen(
         ) {
             item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
                 InkTopBar("Notebooks", Modifier.staggeredEntrance(0))
-            }
-            item(key = "total", span = { GridItemSpan(maxLineSpan) }) {
-                TotalBar(totalCount, Modifier.staggeredEntrance(1))
             }
             item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                 SearchField(query, { query = it }, Modifier.staggeredEntrance(2))
@@ -204,20 +200,6 @@ fun NotebooksScreen(
             onConfirm = { onDelete(nb.id); deleting = null },
             onDismiss = { deleting = null },
         )
-    }
-}
-
-@Composable
-private fun TotalBar(count: Int, modifier: Modifier = Modifier) {
-    val c = Ink.colors
-    val shown by animateIntAsState(count, tween(700), label = "nbTotal")
-    val shape = RoundedCornerShape(20.dp)
-    Row(
-        modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Total notebooks", color = c.subText, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-        Text(shown.toString(), color = c.text, style = MaterialTheme.typography.titleLarge)
     }
 }
 
