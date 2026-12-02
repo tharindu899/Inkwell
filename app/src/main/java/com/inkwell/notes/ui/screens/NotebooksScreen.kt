@@ -273,7 +273,7 @@ private fun NotebookCard(
     nb: Notebook, count: Int, mode: ViewMode, onClick: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val tint = parseHex(nb.color)
-    val pastel = pastelFor(nb.id)
+    val pastel = pastelFor(nb.id)   // the same pastel palette and picking as the Home note cards
     val tile: @Composable (Int) -> Unit = { size ->
         Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3).dp)).background(tint), contentAlignment = Alignment.Center) {
             Icon(notebookIcon(nb.icon), null, tint = Color(0xFF1F1B16), modifier = Modifier.size((size / 2).dp))
