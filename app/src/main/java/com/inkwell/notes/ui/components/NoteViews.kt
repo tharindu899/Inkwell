@@ -66,16 +66,29 @@ private fun sortIcon(s: SortOrder): ImageVector = when (s) {
     SortOrder.Tags -> Icons.Rounded.Sell
 }
 
-/**
- * Layout switcher (cards / list / grid) on the left and the sort button on the right, as one row.
- * The sort button opens a small menu with the sort choices.
- */
+/** Layout switcher + note sort menu (Home, Notebook, Tags pages). */
 @Composable
 fun ViewModeBar(
     mode: ViewMode,
     onMode: (ViewMode) -> Unit,
     sort: SortOrder,
     onSort: (SortOrder) -> Unit,
+    modifier: Modifier = Modifier,
+) = SortViewBar(mode, onMode, sort, SortOrder.entries, { it.label }, ::sortIcon, onSort, modifier)
+
+/**
+ * Layout switcher (cards / list / grid) on the left and the sort button on the right, as one row.
+ * The sort button opens a small menu with the sort choices ([options], shown with [label] and [icon]).
+ */
+@Composable
+fun <T> SortViewBar(
+    mode: ViewMode,
+    onMode: (ViewMode) -> Unit,
+    sort: T,
+    options: List<T>,
+    label: (T) -> String,
+    icon: (T) -> ImageVector,
+    onSort: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = Ink.colors
@@ -105,8 +118,8 @@ fun ViewModeBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(sortIcon(sort), null, tint = c.subText, modifier = Modifier.size(18.dp))
-                Text(sort.label, color = c.subText, style = MaterialTheme.typography.labelLarge)
+                Icon(icon(sort), null, tint = c.subText, modifier = Modifier.size(18.dp))
+                Text(label(sort), color = c.subText, style = MaterialTheme.typography.labelLarge)
             }
             DropdownMenu(
                 expanded = menu,
@@ -115,10 +128,10 @@ fun ViewModeBar(
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, c.border),
             ) {
-                SortOrder.entries.forEach { s ->
+                options.forEach { s ->
                     DropdownMenuItem(
-                        text = { Text(s.label, color = c.text, style = MaterialTheme.typography.bodyLarge) },
-                        leadingIcon = { Icon(sortIcon(s), null, tint = c.subText, modifier = Modifier.size(20.dp)) },
+                        text = { Text(label(s), color = c.text, style = MaterialTheme.typography.bodyLarge) },
+                        leadingIcon = { Icon(icon(s), null, tint = c.subText, modifier = Modifier.size(20.dp)) },
                         trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null, tint = c.accent, modifier = Modifier.size(18.dp)) },
                         onClick = { menu = false; onSort(s) },
                     )

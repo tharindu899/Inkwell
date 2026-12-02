@@ -230,6 +230,8 @@ private fun MainShell(store: InkStore, openNote: String?, onOpenNoteHandled: () 
                         noteCount = { store.noteCount(it) },
                         sort = store.notebookSort,
                         onSort = { store.notebookSort = it },
+                        viewMode = store.viewMode,
+                        onViewMode = { store.viewMode = it },
                         onOpen = { nav.navigate(Routes.notebook(it)) },
                         onSave = { id, name, color, icon -> store.saveNotebook(id, name, color, icon) },
                         onDelete = { store.deleteNotebook(it) },

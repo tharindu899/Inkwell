@@ -66,6 +66,17 @@ import com.inkwell.notes.ui.components.notebookIcon
 import com.inkwell.notes.ui.components.pressScale
 import com.inkwell.notes.ui.components.staggeredEntrance
 import com.inkwell.notes.ui.theme.Ink
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.inkwell.notes.ui.theme.Pastel
+import com.inkwell.notes.ui.components.pastelFor
+import com.inkwell.notes.ui.components.PastelCard
+import com.inkwell.notes.ui.components.SortViewBar
+import com.inkwell.notes.model.ViewMode
 import com.inkwell.notes.util.parseHex
 
 @Composable
@@ -75,6 +86,8 @@ fun NotebooksScreen(
     noteCount: (String) -> Int,
     sort: NotebookSort,
     onSort: (NotebookSort) -> Unit,
+    viewMode: ViewMode,
+    onViewMode: (ViewMode) -> Unit,
     onOpen: (String) -> Unit,
     onSave: (id: String?, name: String, color: String, icon: String) -> Unit,
     onDelete: (String) -> Unit,
@@ -125,9 +138,10 @@ fun NotebooksScreen(
                 SearchField(query, { query = it }, Modifier.staggeredEntrance(2))
             }
             item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().staggeredEntrance(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NotebookSort.entries.forEach { s -> InkChip(s.label, selected = s == sort, onClick = { onSort(s) }) }
-                }
+                SortViewBar(
+                    viewMode, onViewMode, sort, NotebookSort.entries, { it.label }, ::notebookSortIcon, onSort,
+                    Modifier.staggeredEntrance(2),
+                )
             }
             if (shown.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -141,10 +155,14 @@ fun NotebooksScreen(
                     }
                 }
             }
-            itemsIndexed(shown, key = { _, nb -> nb.id }) { i, nb ->
+            itemsIndexed(
+                shown, key = { _, nb -> nb.id },
+                span = { _, _ -> if (viewMode == ViewMode.Grid) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+            ) { i, nb ->
                 NotebookCard(
                     nb = nb,
                     count = noteCount(nb.id),
+                    mode = viewMode,
                     onClick = { onOpen(nb.id) },
                     onMenu = { menuFor = nb },
                     modifier = Modifier.animateItem().staggeredEntrance(i + 2),
@@ -227,37 +245,71 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
     }
 }
 
+private fun notebookSortIcon(s: NotebookSort): ImageVector = when (s) {
+    NotebookSort.Name -> Icons.Rounded.SortByAlpha
+    NotebookSort.Notes -> Icons.Rounded.Description
+    NotebookSort.Created -> Icons.Rounded.ArrowDownward
+}
+
+/** Small pill with the number of notes in the notebook. */
 @Composable
-private fun NotebookCard(nb: Notebook, count: Int, onClick: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Ink.colors
-    val tint = parseHex(nb.color)
-    val bg = lerp(c.surface, tint, 0.2f)
-    val shape = RoundedCornerShape(26.dp)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .pressScale(onClick)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, tint.copy(alpha = 0.35f), shape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+private fun CountPill(count: Int, pastel: Pastel) {
+    Row(
+        Modifier.clip(CircleShape).background(pastel.body.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(tint), contentAlignment = Alignment.Center) {
-                Icon(notebookIcon(nb.icon), null, tint = Color(0xFF1F1B16), modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(36.dp).pressScale(onMenu), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MoreVert, "Notebook options", tint = c.subText)
-            }
+        Icon(Icons.Rounded.Description, null, tint = pastel.body, modifier = Modifier.size(14.dp))
+        Text(count.toString(), color = pastel.title, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * A notebook in the same pastel colours as the Home cards. The icon tile keeps the notebook's own colour, and the
+ * number of notes sits at the top right next to the options button.
+ */
+@Composable
+private fun NotebookCard(
+    nb: Notebook, count: Int, mode: ViewMode, onClick: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val tint = parseHex(nb.color)
+    val pastel = pastelFor(nb.id)
+    val tile: @Composable (Int) -> Unit = { size ->
+        Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3).dp)).background(tint), contentAlignment = Alignment.Center) {
+            Icon(notebookIcon(nb.icon), null, tint = Color(0xFF1F1B16), modifier = Modifier.size((size / 2).dp))
         }
-        Column {
-            Text(nb.name, color = c.text, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    }
+    val more: @Composable () -> Unit = {
+        Box(Modifier.size(36.dp).pressScale(onMenu), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MoreVert, "Notebook options", tint = pastel.body)
+        }
+    }
+    if (mode == ViewMode.Compact) {
+        val shape = RoundedCornerShape(22.dp)
+        Row(
+            modifier.fillMaxWidth().pressScale(onClick).clip(shape).background(pastel.container).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            tile(40)
+            Text(nb.name, color = pastel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            CountPill(count, pastel)
+            more()
+        }
+    } else {
+        PastelCard(pastel, modifier.fillMaxWidth(), onClick) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                tile(if (mode == ViewMode.Cards) 54 else 46)
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    CountPill(count, pastel)
+                    more()
+                }
+            }
+            Spacer(Modifier.height(if (mode == ViewMode.Cards) 14.dp else 8.dp))
             Text(
-                "$count note${if (count != 1) "s" else ""}",
-                color = c.subText,
-                style = MaterialTheme.typography.labelMedium,
+                nb.name, color = pastel.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = if (mode == ViewMode.Cards) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
             )
         }
     }

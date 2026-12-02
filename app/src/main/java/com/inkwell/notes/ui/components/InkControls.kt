@@ -45,9 +45,13 @@ import kotlin.math.abs
 
 /** Stable pastel per note, so colors don't jump around between recompositions. */
 @Composable
-fun pastelFor(note: Note): Pastel {
+fun pastelFor(note: Note): Pastel = pastelFor(note.id)
+
+/** Same palette for anything with a string id (a notebook), so a notebook keeps its colour. */
+@Composable
+fun pastelFor(key: String): Pastel {
     val list = Ink.colors.pastels
-    return list[abs(note.id.hashCode()) % list.size]
+    return list[abs(key.hashCode()) % list.size]
 }
 
 /** Inner-page top bar: optional back button, serif title, action buttons on the right. */
