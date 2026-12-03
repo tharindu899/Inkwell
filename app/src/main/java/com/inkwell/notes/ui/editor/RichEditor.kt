@@ -314,8 +314,10 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
     }
     // Selected by dragging across lines: whole lines get the same highlight as "select all", the first / last line only the picked words.
     val span = ctrl.rangeSpanFor(b.id)
-    val rowFull = ctrl.allSelected || (span != null && span.first == 0 && span.second >= b.text.length)
+    // Dragged selection is drawn behind the text itself (like a normal text selection), not as a full-width bar per line.
+    val rowFull = ctrl.allSelected
     val partial = if (span != null && !rowFull && span.second > span.first) span else null
+    val emptyPicked = span != null && !rowFull && b.text.isEmpty()
     val info = remember(b.id) { ctrl.fieldInfo(b.id) }
     DisposableEffect(b.id) { onDispose { ctrl.dropField(b.id) } }
     val accent = c.accent
@@ -375,12 +377,17 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
                         if (p != null && l != null) {
                             val n = l.layoutInput.text.length
                             drawPath(l.getPathForRange((p.first + 1).coerceIn(0, n), (p.second + 1).coerceIn(0, n)), accent.copy(alpha = 0.35f))
+                        } else if (emptyPicked) {
+                            // A blank line inside the selection: a small bar, like the line break being selected.
+                            drawRect(accent.copy(alpha = 0.35f), size = androidx.compose.ui.geometry.Size(10.dp.toPx(), size.height))
                         }
                     }
                     .focusRequester(focus)
                     .bringIntoViewRequester(bringIntoView)
                     .onFocusChanged { f ->
                         focused = f.isFocused
+                        // Lost focus (e.g. a dragged selection took over): drop the old in-field selection so no stale highlight stays.
+                        if (!f.isFocused && !tfv.selection.collapsed) tfv = tfv.copy(selection = TextRange(tfv.selection.end))
                         if (f.isFocused) ctrl.onSelection(b.id, maxOf(0, tfv.selection.start - 1), maxOf(0, tfv.selection.end - 1))
                     },
                 decorationBox = { inner ->

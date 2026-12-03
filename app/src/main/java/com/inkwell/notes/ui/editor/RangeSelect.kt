@@ -165,6 +165,7 @@ fun rememberRangeSelect(ctrl: EditorController, listState: LazyListState): Modif
                 if (active) {
                     val p = container[0]?.localToRoot(last) ?: return@awaitEachGesture
                     menuShown = true
+                    toolbar.hide()   // the text field's own long-press menu may still be up: never show two menus
                     toolbar.showMenu(
                         rect = Rect(p.x - 2f, p.y - 90f, p.x + 2f, p.y - 30f),
                         onCopyRequested = {
