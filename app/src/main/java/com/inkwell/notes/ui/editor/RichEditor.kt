@@ -281,8 +281,16 @@ private fun TextBlockRow(ctrl: EditorController, b: TextBlock, number: Int?, st:
         val selEnd = maxOf(1, new.selection.end)
         tfv = new.copy(selection = TextRange(selStart, selEnd))
         val current = ctrl.doc.text(b.id)?.text ?: b.text
-        if (logical != current) ctrl.onTextChange(b.id, logical, (selEnd - 1).coerceIn(0, logical.length))
-        else ctrl.onSelection(b.id, selStart - 1, selEnd - 1)
+        if (logical != current) {
+            ctrl.onTextChange(b.id, logical, (selEnd - 1).coerceIn(0, logical.length))
+            // Enter at the end of a line: the controller moved the "\n" into a new block, so this block's text did not
+            // change and LaunchedEffect(b.text) will not run. Re-sync here, or the stale "\n" shows as an empty extra line.
+            val after = ctrl.doc.text(b.id)?.text ?: b.text
+            if (after != logical) {
+                val end = 1 + after.length
+                tfv = TextFieldValue(Z + after, TextRange(minOf(selStart, end), minOf(selEnd, end)))
+            }
+        } else ctrl.onSelection(b.id, selStart - 1, selEnd - 1)
     }
 
     val isCode = b.kind == Kind.Code
