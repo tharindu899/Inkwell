@@ -107,15 +107,28 @@ fun rememberRangeSelect(ctrl: EditorController, listState: LazyListState): Modif
                 val anchor = hitTest(ctrl, startRoot) ?: return@awaitEachGesture
                 var active = false
                 var last = down.position
+                // The word the system selected on long-press (if any): keep it inside the dragged range, so nothing
+                // jumps or gets dropped when the finger leaves the first line.
+                var aStart = anchor.offset
+                var aEnd = anchor.offset
 
                 fun extend(pos: Offset) {
                     val root = container[0]?.localToRoot(pos) ?: return
                     val t = hitTest(ctrl, root) ?: return
                     if (!active && t.id != anchor.id) {
                         active = true            // the finger left the first line: switch from the system selection to ours
+                        val sel = ctrl.doc.sel
+                        if (sel.id == anchor.id && sel.start != sel.end) {
+                            aStart = minOf(sel.start, sel.end); aEnd = maxOf(sel.start, sel.end)
+                        }
                         focus.clearFocus()
                     }
-                    if (active) ctrl.setRange(anchor.id, anchor.offset, t.id, t.offset)
+                    if (active) {
+                        val ai = ctrl.doc.indexOf(anchor.id)
+                        val ti = ctrl.doc.indexOf(t.id)
+                        val forward = ti > ai || (ti == ai && t.offset >= aEnd)
+                        ctrl.setRange(anchor.id, if (forward) aStart else aEnd, t.id, t.offset)
+                    }
                 }
 
                 var scroller: Job? = null
@@ -148,8 +161,8 @@ fun rememberRangeSelect(ctrl: EditorController, listState: LazyListState): Modif
                     scroller?.cancel()
                 }
 
-                // Reading mode has no toolbar: offer Copy right where the finger was lifted.
-                if (active && ctrl.readOnly) {
+                // Offer Copy (and Cut while editing) right where the finger was lifted.
+                if (active) {
                     val p = container[0]?.localToRoot(last) ?: return@awaitEachGesture
                     menuShown = true
                     toolbar.showMenu(
@@ -159,8 +172,12 @@ fun rememberRangeSelect(ctrl: EditorController, listState: LazyListState): Modif
                             toolbar.hide(); menuShown = false
                         },
                         onPasteRequested = null,
-                        onCutRequested = null,
-                        onSelectAllRequested = null,
+                        onCutRequested = if (ctrl.readOnly) null else ({
+                            clipboard.setText(AnnotatedString(ctrl.selectionText()))
+                            ctrl.deleteSelection()
+                            toolbar.hide(); menuShown = false
+                        }),
+                        onSelectAllRequested = if (ctrl.readOnly) null else ({ ctrl.selectAll() }),
                     )
                 }
             }
