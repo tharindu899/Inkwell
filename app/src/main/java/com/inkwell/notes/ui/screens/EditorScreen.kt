@@ -220,7 +220,7 @@ fun EditorScreen(store: InkStore, noteId: String, notebookId: String?, onBack: (
     val bodyStyle = TextStyle(
         fontFamily = if (store.serifBody) DisplayFont else BodyFont,
         fontSize = store.fontSize.sp.sp,
-        lineHeight = (store.fontSize.sp * 1.55f).sp,
+        lineHeight = (store.fontSize.sp * 1.45f).sp,
         // Centre the glyphs inside the line box so the checkbox (centred on the line) lines up with the text.
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,

@@ -401,12 +401,12 @@ private fun rowTopPadding(kind: Kind) = when (kind) {
     Kind.H1 -> 18.dp
     Kind.H2 -> 14.dp
     Kind.H3 -> 10.dp
-    else -> 3.dp
+    else -> 1.dp
 }
 
 private fun rowBottomPadding(kind: Kind) = when (kind) {
     Kind.H1, Kind.H2, Kind.H3 -> 4.dp
-    else -> 3.dp
+    else -> 1.dp
 }
 
 private fun textStyleFor(b: TextBlock, body: TextStyle, text: Color, sub: Color): TextStyle {
